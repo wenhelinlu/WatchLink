@@ -276,11 +276,16 @@ git tag v0.77.0 && git push origin v0.77.0
 
 ## 7. 待办
 
-1. **真机验证配置备份的 UI 流程**（导出分享 / 选文件导入）
+1. **手动走一遍导入闭环**（见 §5.3 未完成的那一步）
 2. 日历强提醒：需按 AOSP 蓝图（`com.android.calendar.alerts.AlertService`）重写契约
 3. Wi-Fi 自动同步：改为注册运行时 `WifiManager.NETWORK_STATE_CHANGED_ACTION`
-4. CI 警告清理：`actions/*@v4` 跑在 Node 24（官方标记 Node 20 弃用）；`setup-java@v4` → v5
-5. `HOST_STARTUP_CAPTURE_UNAVAILABLE source=HEALTH` 偶发，不影响主要功能
+4. `HOST_STARTUP_CAPTURE_UNAVAILABLE source=HEALTH` 偶发，不影响主要功能
+
+### 已完成
+
+- ~~真机验证配置备份~~：已点验（导出/导入/写入，见 §5.3）
+- ~~CI 弃用警告~~：`checkout@v7`、`setup-java@v6`、`setup-gradle@v6`、`upload-artifact@v6`，
+  run #14 零注解；run #15 验证 release 流水线 12 步全绿
 
 ---
 
