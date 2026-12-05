@@ -37,3 +37,7 @@ __pycache__/
 
 # User-provided diagnostic dumps
 log/
+
+# Transient CI secret staging (never commit)
+ci-secrets.tmp
+

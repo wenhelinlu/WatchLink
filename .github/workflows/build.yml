@@ -138,7 +138,10 @@ jobs:
           WATCHLINK_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           WATCHLINK_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           WATCHLINK_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: ./gradlew assembleRelease --no-daemon --stacktrace
+        # --rerun-tasks: R8 fails with "Missing class <own module class>" when the release javac
+        # output is stale but reported up-to-date. It has been observed locally, so the clean-room
+        # CI run forces the Java compile rather than trusting incremental state.
+        run: ./gradlew assembleRelease --no-daemon --stacktrace --rerun-tasks
 
       - name: Verify signature and package identity
         if: ${{ steps.keystore.outputs.path != '' }}
