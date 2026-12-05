@@ -137,6 +137,8 @@ internal data class WatchLinkUiState(
     val testing: Boolean = false,
     val liveTesting: Boolean = false,
     val sharing: Boolean = false,
+    /** True while a settings export/import is running, so the two entries cannot overlap. */
+    val backupBusy: Boolean = false,
     val refreshing: Boolean = false,
     val readError: Boolean = false,
     val message: String? = null,
@@ -529,6 +531,8 @@ internal fun WatchLinkScreen(
     onDownloadInstallUpdate: () -> Unit,
     onCancelUpdateDownload: () -> Unit,
     onOpenReleasePage: () -> Unit,
+    onExportSettings: () -> Unit,
+    onImportSettings: () -> Unit,
     onStartTest: () -> Unit,
     onCancelTest: () -> Unit,
     onStartLiveTest: () -> Unit,
@@ -660,6 +664,8 @@ internal fun WatchLinkScreen(
                                 onDownloadInstallUpdate = onDownloadInstallUpdate,
                                 onCancelUpdateDownload = onCancelUpdateDownload,
                                 onOpenReleasePage = onOpenReleasePage,
+                                onExportSettings = onExportSettings,
+                                onImportSettings = onImportSettings,
                             )
                         }
                     }
@@ -2248,6 +2254,8 @@ private fun LazyListScope.aboutPage(
     onDownloadInstallUpdate: () -> Unit,
     onCancelUpdateDownload: () -> Unit,
     onOpenReleasePage: () -> Unit,
+    onExportSettings: () -> Unit,
+    onImportSettings: () -> Unit,
 ) {
     item("about-title") { SectionTitle("关于") }
     item("about-card") {
@@ -2270,6 +2278,27 @@ private fun LazyListScope.aboutPage(
             Menu("GitHub 项目主页", ReleaseUpdateModel.REPO_URL, onGitHub)
             HorizontalDivider()
             Menu("作者酷安主页", "查看更新日志与问题反馈", onCoolapk)
+        }
+    }
+
+    item("backup-title") { SectionTitle("配置备份") }
+    item("backup-card") {
+        Card(Modifier.fillMaxWidth()) {
+            BasicComponent(
+                title = "导出配置",
+                summary = if (state.backupBusy) "正在处理…"
+                else "将全部开关与阈值保存为 JSON 文件，可分享或留档",
+                enabled = !state.backupBusy,
+                onClick = if (state.backupBusy) null else onExportSettings,
+            )
+            HorizontalDivider()
+            BasicComponent(
+                title = "导入配置",
+                summary = if (state.backupBusy) "正在处理…"
+                else "从备份文件恢复设置；无法识别的项目会被安全忽略",
+                enabled = !state.backupBusy,
+                onClick = if (state.backupBusy) null else onImportSettings,
+            )
         }
     }
 }

@@ -17,6 +17,8 @@ import io.github.watchlink.diagnostics.DiagnosticShare
 import io.github.watchlink.notify.SleepVideoStopPolicy
 import io.github.watchlink.setup.HealthPurificationConfig
 import io.github.watchlink.setup.ModuleScope
+import io.github.watchlink.setup.SettingsBackup
+import io.github.watchlink.setup.SettingsBackupStore
 import io.github.watchlink.setup.WatchLinkPrefs
 import io.github.watchlink.ui.AppUpdateStatus
 import io.github.watchlink.ui.AppUpdateUiState
@@ -1643,6 +1645,111 @@ internal object WatchLinkController {
 
     fun openGitHubRepo(activity: Activity) {
         open(activity, Intent(Intent.ACTION_VIEW, ReleaseUpdateModel.REPO_URL.toUri()))
+    }
+
+    /**
+     * Writes every known setting to a cache file and returns a share intent for it.
+     * Runs on IO because both the RemotePreferences read and the file write are blocking.
+     */
+    fun exportSettings(activity: Activity) {
+        if (ui.backupBusy) return
+        ui = ui.copy(backupBusy = true, message = null)
+        scope.launch {
+            try {
+                val share = withContext(Dispatchers.IO) {
+                    val values = suspendCancellableCoroutine<Map<String, Any>> { continuation ->
+                        ModuleScope.readAllSettings(appContext) { all ->
+                            if (continuation.isActive) continuation.resume(all)
+                        }
+                    }
+                    if (values.isEmpty()) return@withContext null
+                    val file = SettingsBackupStore.write(appContext, values)
+                    settingsShareIntent(file)
+                }
+                if (share == null) {
+                    ui = ui.copy(message = "未能读取当前配置，请确认 LSPosed 已连接后再试。")
+                } else if (!activity.isFinishing && !activity.isDestroyed) {
+                    open(activity, share)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                ui = ui.copy(message = "导出配置失败，请重试。")
+            } finally {
+                ui = ui.copy(backupBusy = false)
+            }
+        }
+    }
+
+    /** Lets the user pick a backup file; the result arrives in [importSettingsFrom]. */
+    fun pickSettingsFile(activity: Activity) {
+        if (ui.backupBusy) return
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        if (launchIfAvailable(activity, intent)) {
+            ui = ui.copy(message = null)
+        } else {
+            ui = ui.copy(message = "未找到文件管理器，无法选择备份文件。")
+        }
+    }
+
+    /**
+     * Decodes the picked file and applies it through RemotePreferences. Nothing is written unless the
+     * whole file validates, so a wrong selection cannot partially overwrite the configuration.
+     */
+    fun importSettingsFrom(activity: Activity, uri: android.net.Uri) {
+        if (ui.backupBusy) return
+        ui = ui.copy(backupBusy = true, message = null)
+        scope.launch {
+            try {
+                val outcome = withContext(Dispatchers.IO) {
+                    val text = activity.contentResolver.openInputStream(uri)?.use { input ->
+                        val bytes = input.readBytes()
+                        if (bytes.size > 256 * 1024) throw IllegalStateException("文件过大")
+                        String(bytes, Charsets.UTF_8)
+                    } ?: throw IllegalStateException("无法读取所选文件")
+                    val decoded = SettingsBackup.decode(text)
+                    if (!decoded.ok()) return@withContext decoded to -1
+                    val applied = suspendCancellableCoroutine<Int> { continuation ->
+                        ModuleScope.importSettings(appContext, decoded.values()) { count ->
+                            if (continuation.isActive) continuation.resume(count)
+                        }
+                    }
+                    decoded to applied
+                }
+                val (decoded, applied) = outcome
+                ui = ui.copy(
+                    message = when {
+                        !decoded.ok() -> "导入失败：${decoded.error()}"
+                        applied < 0 -> "导入失败：无法写入配置，请确认 LSPosed 已连接。"
+                        else -> "已导入 $applied 项配置" +
+                            (if (decoded.ignored() > 0) "，忽略 ${decoded.ignored()} 项未识别设置。" else "。")
+                    },
+                    scope = ModuleScope.inspect(),
+                )
+                if (applied > 0) refreshNow()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                ui = ui.copy(message = "导入失败，请确认所选文件是 HyperWatchLink 配置备份。")
+            } finally {
+                ui = ui.copy(backupBusy = false)
+            }
+        }
+    }
+
+    private fun settingsShareIntent(file: java.io.File): Intent {
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            appContext, BuildConfig.APPLICATION_ID + ".diagnostics.files", file,
+        )
+        val send = Intent(Intent.ACTION_SEND)
+            .setType("application/json")
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = android.content.ClipData.newRawUri("HyperWatchLink 配置备份", uri)
+        return Intent.createChooser(send, "导出配置备份")
     }
 
     fun openReleasePage(activity: Activity) {

@@ -343,6 +343,55 @@ public final class ModuleScope {
         });
     }
 
+    /**
+     * Applies a decoded backup to LSPosed RemotePreferences in one commit, so hosts never observe a
+     * partially restored configuration. Reports the number of keys written, or -1 when the
+     * framework or its remote store is unavailable.
+     */
+    public static void importSettings(Context owner, Map<String, Object> values, Consumer<Integer> callback) {
+        Context app = owner.getApplicationContext();
+        worker.execute(() -> {
+            listen();
+            int applied = -1;
+            XposedService service = framework;
+            if (service != null && supportsRemote(service)) {
+                try {
+                    SharedPreferences prefs = service.getRemotePreferences(WatchLinkPrefs.GROUP);
+                    applied = SettingsBackupStore.apply(prefs, values);
+                    if (applied >= 0) {
+                        remotePrefsSupported = true;
+                        remoteSettings = SettingsSnapshot.read(prefs.getAll());
+                        ProbeLog.info("REMOTE_PREFS_IMPORTED");
+                        publish();
+                    }
+                } catch (RuntimeException error) {
+                    ProbeLog.failure("REMOTE_PREFS_WRITE_FAILED", error);
+                }
+            }
+            int result = applied;
+            new Handler(Looper.getMainLooper()).post(() -> callback.accept(result));
+        });
+    }
+
+    /** Current settings for export, or an empty map when the framework is not connected. */
+    public static void readAllSettings(Context owner, Consumer<Map<String, Object>> callback) {
+        Context app = owner.getApplicationContext();
+        worker.execute(() -> {
+            listen();
+            Map<String, Object> values = new HashMap<>();
+            XposedService service = framework;
+            if (service != null && supportsRemote(service)) {
+                try {
+                    values.putAll(service.getRemotePreferences(WatchLinkPrefs.GROUP).getAll());
+                } catch (RuntimeException error) {
+                    ProbeLog.failure("REMOTE_PREFS_READ_FAILED", error);
+                }
+            }
+            Map<String, Object> result = Map.copyOf(values);
+            new Handler(Looper.getMainLooper()).post(() -> callback.accept(result));
+        });
+    }
+
     /** Persists the Clock alarm toggle to LSPosed RemotePreferences so hosts read it across reboots with zero owner process. */
     public static void writeRemoteEnabled(boolean enabled, Consumer<Boolean> callback) {
         writeRemoteBoolean(WatchLinkPrefs.KEY_ENABLED, enabled, callback);

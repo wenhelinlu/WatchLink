@@ -7,6 +7,7 @@ import android.window.OnBackInvokedDispatcher
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import io.github.watchlink.ui.WatchLinkPage
@@ -14,6 +15,16 @@ import io.github.watchlink.ui.WatchLinkScreen
 import io.github.watchlink.validation.HealthHostControl
 
 class MainActivity : ComponentActivity() {
+    /**
+     * Picked backup file. Registered here rather than in SubPageActivity so the result survives the
+     * document picker taking the foreground; the import itself runs in the controller.
+     */
+    private val pickSettingsFile = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) WatchLinkController.importSettingsFrom(this, uri)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -22,6 +33,7 @@ class MainActivity : ComponentActivity() {
             WatchLinkHostScreen(
                 activity = this,
                 page = WatchLinkPage.HOME,
+                onPickSettingsFile = { pickSettingsFile.launch(PICK_TYPES) },
             )
         }
     }
@@ -44,10 +56,14 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** MIME filters for the backup picker. Some file providers report JSON as text/plain or octet-stream. */
+internal val PICK_TYPES = arrayOf("application/json", "text/plain", "application/octet-stream")
+
 @Composable
 internal fun WatchLinkHostScreen(
     activity: ComponentActivity,
     page: WatchLinkPage,
+    onPickSettingsFile: () -> Unit = { },
 ) {
     val state = WatchLinkController.ui
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -138,6 +154,8 @@ internal fun WatchLinkHostScreen(
         onDownloadInstallUpdate = { WatchLinkController.downloadAndInstallUpdate(activity) },
         onCancelUpdateDownload = WatchLinkController::cancelUpdateDownload,
         onOpenReleasePage = { WatchLinkController.openReleasePage(activity) },
+        onExportSettings = { WatchLinkController.exportSettings(activity) },
+        onImportSettings = onPickSettingsFile,
         onStartTest = { WatchLinkController.runHealthTest(HealthHostControl.TEST) },
         onCancelTest = { WatchLinkController.runHealthTest(HealthHostControl.CANCEL_TEST) },
         onStartLiveTest = { WatchLinkController.runLiveTest(HealthHostControl.TEST_LIVE_WINDOW) },

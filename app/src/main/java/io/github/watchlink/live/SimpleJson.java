@@ -194,7 +194,8 @@ public final class SimpleJson {
         }
     }
 
-    static void appendQuoted(StringBuilder sb, String value) {
+    /** Escapes a string into a JSON literal. Shared with the settings backup codec. */
+    public static void appendQuoted(StringBuilder sb, String value) {
         sb.append('"');
         if (value != null) {
             for (int i = 0; i < value.length(); i++) {

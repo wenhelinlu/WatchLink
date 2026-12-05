@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import io.github.watchlink.ui.WatchLinkPage
 
 /**
@@ -21,6 +22,16 @@ class SubPageActivity : ComponentActivity() {
     }
 
     private lateinit var page: WatchLinkPage
+
+    /**
+     * The About page is hosted here, so the backup picker must be registered in this Activity;
+     * the result is delivered here even after the document picker takes the foreground.
+     */
+    private val pickSettingsFile = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) WatchLinkController.importSettingsFrom(this, uri)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,6 +49,7 @@ class SubPageActivity : ComponentActivity() {
             WatchLinkHostScreen(
                 activity = this,
                 page = page,
+                onPickSettingsFile = { pickSettingsFile.launch(PICK_TYPES) },
             )
         }
     }
