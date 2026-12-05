@@ -52,22 +52,58 @@ jobs:
       - name: Install SDK platform and build tools
         run: |
           set -o pipefail
-          # sdkmanager is not guaranteed to be on PATH on the runner image, so locate it and
-          # persist the location for every later step.
+          # $ANDROID_HOME is normally set on the runner image, but do not depend on it: probe the
+          # well-known install roots as well before giving up.
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$sdk_root" ] || [ ! -d "$sdk_root" ]; then
+            for candidate in /usr/local/lib/android/sdk "$HOME/Android/Sdk" /opt/android-sdk; do
+              if [ -d "$candidate" ]; then sdk_root="$candidate"; break; fi
+            done
+          fi
+          if [ -z "$sdk_root" ] || [ ! -d "$sdk_root" ]; then
+            echo "::error::No Android SDK directory found"
+            exit 1
+          fi
+          echo "sdk_root=$sdk_root"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+
           if ! command -v sdkmanager > /dev/null 2>&1; then
-            found="$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | sort | tail -1)"
+            found="$(find "$sdk_root/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | sort | tail -1)"
             if [ -z "$found" ]; then
-              echo "::error::sdkmanager not found under $ANDROID_HOME/cmdline-tools"
+              echo "::error::sdkmanager not found under $sdk_root/cmdline-tools"
+              ls -la "$sdk_root" || true
               exit 1
             fi
+            echo "sdkmanager=$found"
             chmod +x "$found"
             echo "$(dirname "$found")" >> "$GITHUB_PATH"
-            export PATH="$(dirname "$found"):$PATH"
+            PATH="$(dirname "$found"):$PATH"
+            export PATH
           fi
+
           sdkmanager --version
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager --install "platforms;android-37.0" "build-tools;36.0.0"
-          echo "platforms:"; ls "$ANDROID_HOME/platforms"
+          # `yes |` makes the pipe fail under pipefail once sdkmanager exits, so accept licenses
+          # via redirection and tolerate the resulting status explicitly.
+          sdkmanager --licenses < /dev/null > /dev/null 2>&1 || true
+
+          install_pkg() {
+            local pkg="$1" dir="$2"
+            if [ -d "$dir" ]; then
+              echo "$pkg already present"
+              return 0
+            fi
+            echo "Installing $pkg"
+            if ! sdkmanager --install "$pkg"; then
+              # Not fatal yet: the next Gradle run reports the missing platform precisely, and a
+              # warning here is easier to read than a half-installed SDK.
+              echo "::warning::could not install $pkg"
+            fi
+          }
+          install_pkg "platforms;android-37.0" "$sdk_root/platforms/android-37.0"
+          install_pkg "build-tools;36.0.0" "$sdk_root/build-tools/36.0.0"
+          echo "platforms:"; ls "$sdk_root/platforms" || true
+          echo "build-tools:"; ls "$sdk_root/build-tools" || true
 
       - name: Unit tests
         run: ./gradlew test --no-daemon --stacktrace
@@ -130,17 +166,30 @@ jobs:
       - name: Install SDK platform and build tools
         run: |
           set -o pipefail
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$sdk_root" ] || [ ! -d "$sdk_root" ]; then
+            for candidate in /usr/local/lib/android/sdk "$HOME/Android/Sdk" /opt/android-sdk; do
+              if [ -d "$candidate" ]; then sdk_root="$candidate"; break; fi
+            done
+          fi
+          if [ -z "$sdk_root" ] || [ ! -d "$sdk_root" ]; then
+            echo "::error::No Android SDK directory found"
+            exit 1
+          fi
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
           if ! command -v sdkmanager > /dev/null 2>&1; then
-            found="$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | sort | tail -1)"
+            found="$(find "$sdk_root/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | sort | tail -1)"
             if [ -z "$found" ]; then
-              echo "::error::sdkmanager not found under $ANDROID_HOME/cmdline-tools"
+              echo "::error::sdkmanager not found under $sdk_root/cmdline-tools"
               exit 1
             fi
             chmod +x "$found"
             echo "$(dirname "$found")" >> "$GITHUB_PATH"
-            export PATH="$(dirname "$found"):$PATH"
+            PATH="$(dirname "$found"):$PATH"
+            export PATH
           fi
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --licenses < /dev/null > /dev/null 2>&1 || true
           sdkmanager --install "platforms;android-37.0" "build-tools;36.0.0"
 
       - name: Read version
