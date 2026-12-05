@@ -214,13 +214,41 @@ jobs:
 
       - name: Verify signature and package identity
         if: ${{ steps.keystore.outputs.path != '' }}
+        shell: bash --noprofile --norc {0}
         run: |
           apk="app/build/outputs/apk/release/app-release.apk"
-          apksigner="$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort | tail -1)"
+          # Neither apksigner nor aapt2 is on PATH on the runner; locate both under build-tools.
+          build_tools="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$build_tools" ]; then
+            echo "::error::No build-tools directory under $ANDROID_SDK_ROOT"
+            exit 1
+          fi
+          echo "build_tools=$build_tools"
+
+          apksigner="$build_tools/apksigner"
+          if [ ! -f "$apksigner" ]; then
+            apksigner="$(find "$ANDROID_SDK_ROOT" -maxdepth 4 -name apksigner -type f 2>/dev/null | sort | tail -1 || true)"
+          fi
+          if [ -z "$apksigner" ] || [ ! -f "$apksigner" ]; then
+            echo "::error::apksigner not found"
+            exit 1
+          fi
+          chmod +x "$apksigner" 2>/dev/null || true
           "$apksigner" verify --print-certs "$apk"
+
           # The in-app updater only installs builds of this exact package, so assert it here
           # rather than discovering a mismatch on a user's device.
-          package="$(aapt2 dump badging "$apk" | grep -oP "^package: name='\K[^']+")"
+          aapt2="$build_tools/aapt2"
+          if [ ! -f "$aapt2" ]; then
+            aapt2="$(find "$ANDROID_SDK_ROOT" -maxdepth 4 -name aapt2 -type f 2>/dev/null | sort | tail -1 || true)"
+          fi
+          if [ -z "$aapt2" ] || [ ! -f "$aapt2" ]; then
+            echo "::error::aapt2 not found"
+            exit 1
+          fi
+          chmod +x "$aapt2" 2>/dev/null || true
+          # sed rather than `grep -oP`: PCRE support and head option parsing vary between images.
+          package="$("$aapt2" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
           echo "package=$package"
           test "$package" = "io.github.wenhelinlu.hyperwatchlink" || {
             echo "::error::Unexpected applicationId: $package"; exit 1; }
