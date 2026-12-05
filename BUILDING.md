@@ -66,6 +66,21 @@ git push origin v0.77.0
 
 手动发布：Actions → Build and release → Run workflow → 勾选 `publish`。
 
+> ⚠️ **tag 指向当前提交。** 如果先打 tag 再补充修复，tag 仍指向旧提交，CI 会用旧代码构建。
+> 移动 tag 需要 `git tag -f v0.77.0 && git push origin v0.77.0 --force`。
+> 另外 tag 里写 `v0.77.0` 时，`versionName` 也必须是 `0.77.0`——更新器比较的是
+> `versionName`，不是 tag。
+
+### CI 踩过的坑
+
+这些都已修复，但改 CI 时值得留意：
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| `Failed to find package 'tools'` | `setup-android` 的引导调用已被 SDK 仓库移除 | 不再使用该 action，直接用 runner 的 SDK |
+| SDK 步骤 0 秒失败、无日志 | `shell: bash` 实为 `bash -eo pipefail`，探测管道返回非零即中止 | 改用 `shell: bash --noprofile --norc {0}` |
+| `aapt2: command not found` | `apksigner` 用 find 定位而 `aapt2` 裸调用 | 两者统一从 `build-tools` 最高版本目录解析 |
+
 > ⚠️ **产物命名不能随意改。** 应用内更新器按
 > `WatchLink-<version>.apk` 和 `SHA256SUMS` 查找资产（见
 > `ReleaseUpdateModel.fallbackApkNamesForTag`）。改名前请同时更新
