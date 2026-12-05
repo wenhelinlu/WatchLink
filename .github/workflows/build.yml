@@ -40,16 +40,34 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # The runner image already ships an Android SDK at $ANDROID_HOME with a working
+      # cmdline-tools. setup-android is deliberately NOT used: its bootstrap runs
+      # `sdkmanager tools`, and the legacy `tools` package no longer exists in the SDK
+      # repository, so that action fails before any of our steps run.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      # The build pins compileSdk 37 / build-tools 36; installing them explicitly keeps the job
-      # deterministic instead of relying on license auto-accept at build time.
+      # The build pins compileSdk 37 / build-tools 36. Accept licenses first: sdkmanager
+      # prompts otherwise and this job is non-interactive.
       - name: Install SDK platform and build tools
-        run: sdkmanager --install "platforms;android-37.0" "build-tools;36.0.0" > /dev/null
+        run: |
+          set -o pipefail
+          # sdkmanager is not guaranteed to be on PATH on the runner image, so locate it and
+          # persist the location for every later step.
+          if ! command -v sdkmanager > /dev/null 2>&1; then
+            found="$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | sort | tail -1)"
+            if [ -z "$found" ]; then
+              echo "::error::sdkmanager not found under $ANDROID_HOME/cmdline-tools"
+              exit 1
+            fi
+            chmod +x "$found"
+            echo "$(dirname "$found")" >> "$GITHUB_PATH"
+            export PATH="$(dirname "$found"):$PATH"
+          fi
+          sdkmanager --version
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platforms;android-37.0" "build-tools;36.0.0"
+          echo "platforms:"; ls "$ANDROID_HOME/platforms"
 
       - name: Unit tests
         run: ./gradlew test --no-daemon --stacktrace
@@ -105,14 +123,25 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # Same reasoning as the build job: no setup-android, use the runner's SDK directly.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Install SDK platform and build tools
-        run: sdkmanager --install "platforms;android-37.0" "build-tools;36.0.0" > /dev/null
+        run: |
+          set -o pipefail
+          if ! command -v sdkmanager > /dev/null 2>&1; then
+            found="$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | sort | tail -1)"
+            if [ -z "$found" ]; then
+              echo "::error::sdkmanager not found under $ANDROID_HOME/cmdline-tools"
+              exit 1
+            fi
+            chmod +x "$found"
+            echo "$(dirname "$found")" >> "$GITHUB_PATH"
+            export PATH="$(dirname "$found"):$PATH"
+          fi
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platforms;android-37.0" "build-tools;36.0.0"
 
       - name: Read version
         id: version

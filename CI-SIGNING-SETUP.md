@@ -76,6 +76,24 @@ Remove-Item .\ci-secrets.tmp
 
 ## 已知构建陷阱（已处理）
 
+### 1. `setup-android` 无法运行
+
+CI 首次运行在 **Set up Android SDK** 步骤失败：
+
+```
+Warning: Failed to find package 'tools'
+Error: The process '.../sdkmanager' failed with exit code 1
+```
+
+原因是 `android-actions/setup-android@v3` 的引导流程会执行 `sdkmanager tools`，而旧的
+`tools` 包已从当前 SDK 仓库移除，该调用**必然失败**，与我们的代码无关。
+
+处理方式：**完全不再使用该 action**，直接用 runner 镜像预装的 `$ANDROID_HOME`。工作流里
+改为自行定位 `cmdline-tools` 下的 `sdkmanager`，接受许可证后显式安装
+`platforms;android-37.0` 与 `build-tools;36.0.0`。
+
+### 2. R8 报「缺失类」全是本模块自己的类
+
 本地曾出现 `assembleRelease` 失败：
 
 ```
@@ -83,9 +101,8 @@ ERROR: R8: Missing class io.github.watchlink.alarm.probe.RomFamily
        (referenced from: void io.github.watchlink.ui.HomeChecksKt.<clinit>() ...)
 ```
 
-报的「缺失类」全是**本模块自己的类**。根因不是代码问题，而是增量构建状态变脏：
-`compileReleaseJavaWithJavac` 被判定 UP-TO-DATE 却没有产出 class，导致 R8 只拿到
-Kotlin 产物、看不到 Java 产物。
+根因不是代码问题，而是增量构建状态变脏：`compileReleaseJavaWithJavac` 被判定
+UP-TO-DATE 却没有产出 class，导致 R8 只拿到 Kotlin 产物、看不到 Java 产物。
 
 修复方式：
 
