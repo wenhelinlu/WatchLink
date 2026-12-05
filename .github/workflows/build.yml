@@ -1,0 +1,199 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish a GitHub Release from this run'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Artifact prefix only. It must stay "WatchLink-" because the in-app updater derives the asset
+  # name from the release tag as WatchLink-<version>.apk; the app's display name is independent.
+  ASSET_PREFIX: WatchLink
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # The build pins compileSdk 37 / build-tools 36; installing them explicitly keeps the job
+      # deterministic instead of relying on license auto-accept at build time.
+      - name: Install SDK platform and build tools
+        run: sdkmanager --install "platforms;android-37.0" "build-tools;36.0.0" > /dev/null
+
+      - name: Unit tests
+        run: ./gradlew test --no-daemon --stacktrace
+
+      - name: Assemble debug APK
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Read version
+        id: version
+        run: |
+          version="$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)"
+          code="$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts | head -1)"
+          echo "name=$version" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Detected version $version ($code)"
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: HyperWatchLink-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+  release:
+    needs: build
+    # A release only happens for a tag push or an explicit manual run, never for a plain branch
+    # push: the in-app updater compares version names, so every published release must be a
+    # deliberate version bump.
+    if: |
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install SDK platform and build tools
+        run: sdkmanager --install "platforms;android-37.0" "build-tools;36.0.0" > /dev/null
+
+      - name: Read version
+        id: version
+        run: |
+          version="$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)"
+          echo "name=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Decode signing keystore
+        id: keystore
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ]; then
+            echo "::warning::SIGNING_KEYSTORE_BASE64 is not set; the release APK will be unsigned and the in-app updater cannot verify its signature."
+            exit 0
+          fi
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "path=$RUNNER_TEMP/release.jks" >> "$GITHUB_OUTPUT"
+
+      - name: Assemble release APK
+        env:
+          WATCHLINK_STORE_FILE: ${{ steps.keystore.outputs.path }}
+          WATCHLINK_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          WATCHLINK_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          WATCHLINK_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Verify signature and package identity
+        if: ${{ steps.keystore.outputs.path != '' }}
+        run: |
+          apk="app/build/outputs/apk/release/app-release.apk"
+          apksigner="$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort | tail -1)"
+          "$apksigner" verify --print-certs "$apk"
+          # The in-app updater only installs builds of this exact package, so assert it here
+          # rather than discovering a mismatch on a user's device.
+          package="$(aapt2 dump badging "$apk" | grep -oP "^package: name='\K[^']+")"
+          echo "package=$package"
+          test "$package" = "io.github.wenhelinlu.hyperwatchlink" || {
+            echo "::error::Unexpected applicationId: $package"; exit 1; }
+
+      # publish_release.py expects exactly this layout: the APK named after the version plus a
+      # SHA256SUMS file that the in-app updater verifies before installing.
+      - name: Stage release assets
+        run: |
+          version="${{ steps.version.outputs.name }}"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/${ASSET_PREFIX}-${version}.apk"
+          ( cd dist && sha256sum "${ASSET_PREFIX}-${version}.apk" > SHA256SUMS )
+          cat dist/SHA256SUMS
+
+      - name: Upload staged assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: HyperWatchLink-release-assets
+          path: dist/
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.name }}
+          TAG_REF: ${{ github.ref_name }}
+        run: |
+          # A tag build publishes under that tag; a manual run derives one from the version.
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="$TAG_REF"
+          else
+            tag="v${VERSION}"
+          fi
+          echo "Publishing tag $tag"
+
+          # Re-running for an existing tag must replace the assets, not fail.
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$tag" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" dist/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "${ASSET_PREFIX} ${VERSION}" \
+              --notes "自动构建自 ${GITHUB_SHA:0:7}。
+
+          - 应用内「检查更新」会检测到此版本
+          - 安装前会自动校验 SHA-256" \
+              --latest
+          fi

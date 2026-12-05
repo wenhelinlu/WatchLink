@@ -49,13 +49,23 @@ public final class PantanalFluidParser {
 
     private static final Set<String> EXCLUDED_PACKAGES = Set.of(
             SOFTWARE_STORE,
+            "com.xiaomi.market",
             "com.coloros.alarmclock",
             "com.android.deskclock",
             "com.oneplus.deskclock",
             "com.heytap.speechassist",
-            "com.huawei.health",
-            "io.github.maimaiguanfan.watchlink"
+            "com.huawei.health"
     );
+
+    /**
+     * Never treat this module's own notifications as a live card. Read from BuildConfig rather
+     * than a literal so renaming the applicationId cannot silently reintroduce the module as a
+     * live-window source of itself.
+     */
+    private static boolean isOwnPackage(String pkg) {
+        return pkg != null && io.github.watchlink.BuildConfig.APPLICATION_ID
+                .equalsIgnoreCase(pkg.trim());
+    }
 
     // Verified ColorOS 17 Clock Timer / Stopwatch Pantanal serviceIds from Clock.apk & live capture.
     private static final Set<Long> EXCLUDED_SERVICE_IDS = Set.of(
@@ -249,6 +259,7 @@ public final class PantanalFluidParser {
         if (!nonEmpty(sbnKey) || !nonEmpty(packageName)) return null;
         if ((flags & FLAG_GROUP_SUMMARY) != 0) return null;
         if (EXCLUDED_PACKAGES.contains(packageName.trim().toLowerCase(Locale.US))) return null;
+        if (isOwnPackage(packageName)) return null;
 
         boolean isProgressStyle = templateClass != null && templateClass.endsWith("ProgressStyle");
         boolean hasOplusLive = oplusLiveAlertConfig != null && oplusLiveAlertConfig.trim().startsWith("{");
@@ -513,6 +524,7 @@ public final class PantanalFluidParser {
         if (serviceId > 0 && EXCLUDED_SERVICE_IDS.contains(serviceId)) return true;
         if (hostPackage != null && EXCLUDED_PACKAGES.contains(hostPackage.trim().toLowerCase(Locale.US))) return true;
         if (launchPackage != null && EXCLUDED_PACKAGES.contains(launchPackage.trim().toLowerCase(Locale.US))) return true;
+        if (isOwnPackage(hostPackage) || isOwnPackage(launchPackage)) return true;
 
         String combined = (safe(subDomain) + " " + safe(domain) + " " + safe(extraHints)).toLowerCase(Locale.US);
         if (combined.contains("alarmclock") || combined.contains("timer_card")

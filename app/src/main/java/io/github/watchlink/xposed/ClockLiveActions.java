@@ -20,7 +20,7 @@ import java.util.concurrent.Executor;
 
 /** Executes a watch action only for the verified current Clock occurrence. */
 @RequiresApi(34)
-final class ClockLiveActions {
+final class ClockLiveActions implements ClockDailyAlarms.ClockDeliveryTarget {
     interface Reader {
         ClockNovemberOccurrence capture(Object target) throws ReflectiveOperationException;
         boolean isCurrent(ClockNovemberOccurrence ring);
@@ -114,7 +114,7 @@ final class ClockLiveActions {
         });
     }
 
-    boolean actionsResolved() {
+    @Override public boolean actionsResolved() {
         return actionsResolved;
     }
 
@@ -168,13 +168,13 @@ final class ClockLiveActions {
         if (delivery != null) delivery.occurrence(event);
     }
 
-    boolean verifiedCurrent(PhoneRingWire.Event event) throws Exception {
+    @Override public boolean verifiedCurrent(PhoneRingWire.Event event) throws Exception {
         Ring ring = current;
         return sameService(ring) && event.equals(ring.verifiedStart) && reader.stillRinging(ring.service, ring.occurrence);
     }
 
     /** In-memory gate for pending delivery; database validation remains mandatory before sending. */
-    boolean boundCurrent(PhoneRingWire.Event event) {
+    @Override public boolean boundCurrent(PhoneRingWire.Event event) {
         Ring ring = current;
         return sameService(ring) && event.equals(ring.verifiedStart);
     }
@@ -188,7 +188,7 @@ final class ClockLiveActions {
     }
 
     /** Reads only the bound parent title on the Clock worker. Never logs or persists raw alarm labels. */
-    String displayTitle(PhoneRingWire.Event event) {
+    @Override public String displayTitle(PhoneRingWire.Event event) {
         Ring ring = current;
         if (!sameService(ring) || !event.equals(ring.verifiedStart)) return null;
         try (Cursor row = ring.service.getContentResolver().query(
@@ -206,7 +206,7 @@ final class ClockLiveActions {
         }
     }
 
-    void watchAction(Context app, Command command) {
+    @Override public void watchAction(Context app, Command command) {
         prepare(app, command, current);
     }
 

@@ -8,6 +8,7 @@ import android.os.SystemClock;
 import androidx.annotation.RequiresApi;
 import io.github.libxposed.api.XposedInterface;
 import io.github.watchlink.alarm.probe.ProbeLog;
+import io.github.watchlink.alarm.probe.RomFamily;
 import io.github.watchlink.alarm.probe.TargetProfile;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -36,7 +37,13 @@ final class HostStartupCapture {
         try {
             switch (profile) {
                 case CALENDAR -> capture.calendar();
-                case CLOCK -> capture.timer();
+                // The clock and UMS/focus captures are ColorOS-shaped (TimerFloatingViewService,
+                // pantanal CardIdentify). On Xiaomi they would fail and, worse, run before the
+                // adapter is even reached, so they are skipped instead of throwing.
+                case CLOCK -> {
+                    if (RomFamily.current() == RomFamily.HYPEROS) return null;
+                    capture.timer();
+                }
                 case UMS -> capture.ums();
                 case HEALTH -> capture.sleep();
                 default -> { return null; }

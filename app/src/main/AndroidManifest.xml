@@ -7,7 +7,8 @@
     <!-- ColorOS Clock protects ACTION_SHOW_ALARMS with this normal permission. -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
-    <!-- On-demand manual update check and APK installation from GitHub Releases. -->
+    <!-- On-demand update check against this fork's own GitHub Releases, plus APK installation of
+         the downloaded build. Nothing else in the module touches the network. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -16,8 +17,10 @@
             <action android:name="android.intent.action.SHOW_ALARMS" />
         </intent>
         <package android:name="com.coloros.calendar" />
+        <package android:name="com.android.calendar" />
         <package android:name="com.huawei.health" />
         <package android:name="com.oplus.wirelesssettings" />
+        <package android:name="com.android.settings" />
         <package android:name="com.oplus.pantanal.ums" />
         <package android:name="com.heytap.mydevices" />
         <package android:name="com.tencent.mobileqq" />

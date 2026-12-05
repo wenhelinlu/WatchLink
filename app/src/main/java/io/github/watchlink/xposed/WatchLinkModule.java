@@ -10,6 +10,7 @@ import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
 import io.github.watchlink.BuildConfig;
 import io.github.watchlink.alarm.probe.ProbeLog;
+import io.github.watchlink.alarm.probe.RomFamily;
 import io.github.watchlink.alarm.probe.TargetProfile;
 import io.github.watchlink.setup.WatchLinkPrefs;
 import java.util.List;
@@ -40,19 +41,54 @@ public final class WatchLinkModule extends XposedModule {
     @Override public void onModuleLoaded(ModuleLoadedParam param) {
         if (param.isSystemServer()) return;
         processName = param.getProcessName();
+        // Arm diagnostics before anything can fail so early hook errors reach the export.
+        io.github.watchlink.diagnostics.DiagnosticJournal.installEarly();
+        ProbeLog.info("MODULE_LOADED source=" + processLabel() + " api=" + getApiVersion());
+    }
+
+    /** Maps this process onto an allowlisted diagnostic source token. Never logs the raw name. */
+    private String processLabel() {
+        if (processName == null) return "UNKNOWN_PROCESS";
+        String base = processName.contains(":") ? processName.substring(processName.indexOf(':') + 1) : "main";
+        if (base.startsWith("PhoneService")) return "PHONE_SERVICE";
+        if (base.startsWith("DaemonService")) return "DAEMON_SERVICE";
+        if (base.startsWith("cards")) return "CARDS";
+        if (base.startsWith("remote")) return "REMOTE";
+        if (base.startsWith("widget")) return "WIDGET";
+        return "main".equals(base) || base.isEmpty() ? "CLOCK" : "AUXILIARY";
     }
 
     @Override public void onPackageReady(PackageReadyParam param) {
-        if (Build.VERSION.SDK_INT < 34 || processName == null || !param.isFirstPackage()) return;
-        TargetProfile profile = TargetProfile.fromPackage(param.getPackageName());
+        // Observe unconditionally, before ANY early return. The clock host previously produced no
+        // diagnostics at all because every probe sat behind a guard, which left the whole feature
+        // undebuggable — with no record of even being evaluated.
+        io.github.watchlink.diagnostics.DiagnosticJournal.installEarly();
+        String hostPackage = param.getPackageName();
+        TargetProfile profile = TargetProfile.fromPackage(hostPackage);
+        ProbeLog.info("PACKAGE_READY source=" + (profile == null ? "AUXILIARY" : profile.name())
+                + " first_package=" + param.isFirstPackage()
+                + " sdk_ok=" + (Build.VERSION.SDK_INT >= 34)
+                + " process_known=" + (processName != null)
+                + " rom=" + RomFamily.current()
+                + " resolved_match=" + (profile != null && profile.packageName.equals(hostPackage))
+                + " process_matches_package=" + hostPackage.equals(processName));
+
+        // isFirstPackage() is deliberately NOT required: `scheduled` already makes installation
+        // idempotent, and gating on it silently skipped hosts that surface another package first
+        // (HyperOS apps often load framework/plugin packages before their own).
+        if (Build.VERSION.SDK_INT < 34 || processName == null) return;
         if (profile == null) return;
 
-        boolean isHealthMain = profile == TargetProfile.HEALTH && profile.packageName.equals(processName);
+        boolean isHealthMain = profile == TargetProfile.HEALTH && hostPackage.equals(processName);
         boolean isHealthAuxiliary = profile == TargetProfile.HEALTH && HealthTaskRemovalRelease.isHealthProcess(processName)
                 && !isHealthMain && !HealthTaskRemovalRelease.isCore(processName);
         boolean isDaemon = profile.isHealthDaemonProcess(processName);
         boolean isMyDevicesCards = profile.isMyDevicesCardsProcess(processName);
-        if (!isHealthMain && !isHealthAuxiliary && !isDaemon && !isMyDevicesCards && !profile.isReminderProcess(processName)) return;
+        boolean isReminder = profile.isReminderProcess(processName);
+        ProbeLog.info("ADAPTER_GATE source=" + profile + " health_main=" + isHealthMain
+                + " auxiliary=" + isHealthAuxiliary + " daemon=" + isDaemon
+                + " cards=" + isMyDevicesCards + " reminder_process=" + isReminder);
+        if (!isHealthMain && !isHealthAuxiliary && !isDaemon && !isMyDevicesCards && !isReminder) return;
         if (!scheduled.compareAndSet(false, true)) return;
 
         ProbeLog.info("MODULE_LOADED source=" + (isDaemon ? "DAEMON" : profile) + " api=" + getApiVersion());
@@ -87,7 +123,7 @@ public final class WatchLinkModule extends XposedModule {
                 launchDaemonBridge(loader, ctx, "WatchLink-daemon-live-install");
             };
             XposedInterface.HookHandle handle = HostApplicationReady.observe(
-                    this, profile.packageName, param.getApplicationInfo().className, loader, startDaemon);
+                    this, hostPackage, param.getApplicationInfo().className, loader, startDaemon);
             if (handle != null) {
                 bootstrapHandle = handle;
                 return;
@@ -104,7 +140,7 @@ public final class WatchLinkModule extends XposedModule {
                 launchMyDevicesCardsUiBridge(loader, ctx, "WatchLink-mydevices-cards-ui");
             };
             XposedInterface.HookHandle handle = HostApplicationReady.observe(
-                    this, profile.packageName, param.getApplicationInfo().className, loader, startCardsUi);
+                    this, hostPackage, param.getApplicationInfo().className, loader, startCardsUi);
             if (handle != null) {
                 bootstrapHandle = handle;
                 return;
@@ -115,7 +151,11 @@ public final class WatchLinkModule extends XposedModule {
 
         // Arm unobfuscated early hooks synchronously so cold-start initialization never races.
         if (profile == TargetProfile.CLOCK) {
-            earlyClockCapture = ClockEarlyCapture.install(this, loader);
+            // ClockEarlyCapture targets ColorOS's AlarmKlaxon/AlarmService; on Xiaomi those classes
+            // do not exist and the attempt only logged a ClassNotFoundException.
+            if (RomFamily.current() != RomFamily.HYPEROS) {
+                earlyClockCapture = ClockEarlyCapture.install(this, loader);
+            }
         } else if (profile == TargetProfile.WIRELESS_SETTINGS) {
             earlyWirelessBridge = WirelessSettingsBridge.installEarlyHook(this, loader, openRemotePreferences());
         } else if (profile == TargetProfile.MY_DEVICES) {
@@ -127,7 +167,7 @@ public final class WatchLinkModule extends XposedModule {
             launchInstall(profile, loader, sources, ownerUid, app, "WatchLink-hook-install");
         };
         XposedInterface.HookHandle handle = HostApplicationReady.observe(
-                this, profile.packageName, param.getApplicationInfo().className, loader, start);
+                this, hostPackage, param.getApplicationInfo().className, loader, start);
         if (handle != null) {
             bootstrapHandle = handle;
             return;
@@ -229,7 +269,7 @@ public final class WatchLinkModule extends XposedModule {
 
         TargetProfile profile = TargetProfile.fromPackage(pkg);
         if (profile == null) return;
-        boolean isHealthMain = profile == TargetProfile.HEALTH && profile.packageName.equals(processName);
+        boolean isHealthMain = profile == TargetProfile.HEALTH && pkg.equals(processName);
         boolean isDaemon = profile.isHealthDaemonProcess(processName);
         boolean isMyDevicesCards = profile.isMyDevicesCardsProcess(processName);
         boolean isHealthAuxiliary = profile == TargetProfile.HEALTH && HealthTaskRemovalRelease.isHealthProcess(processName)

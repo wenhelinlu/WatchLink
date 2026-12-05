@@ -25,12 +25,12 @@ import io.github.watchlink.ui.HomeChecks
 import io.github.watchlink.ui.WatchLinkUiState
 import io.github.watchlink.ui.WifiBulkItem
 import io.github.watchlink.ui.WifiBulkUiState
-import io.github.watchlink.update.AppUpdater
-import io.github.watchlink.update.ReleaseUpdateModel
 import io.github.watchlink.validation.CalendarHostControl
 import io.github.watchlink.validation.ClockHostControl
 import io.github.watchlink.validation.HealthHostControl
 import io.github.watchlink.validation.HuaweiReminderService
+import io.github.watchlink.update.AppUpdater
+import io.github.watchlink.update.ReleaseUpdateModel
 import io.github.watchlink.wifi.RootWifiConfigReader
 import io.github.watchlink.wifi.WifiNetworkRecord
 import io.github.watchlink.wifi.WifiSyncWire
@@ -1724,55 +1724,37 @@ internal object WatchLinkController {
                 downloadedApkPath = null,
                 errorMessage = null,
             ),
-            message = null,
         )
-        val activityRef = java.lang.ref.WeakReference(activity)
         updateJob = scope.launch {
             try {
-                val apkFile = withContext(Dispatchers.IO) {
+                val file = withContext(Dispatchers.IO) {
                     AppUpdater.downloadReleaseApk(appContext, release) { downloaded, total, mirror ->
                         scope.launch {
-                            if (ui.appUpdate.status == AppUpdateStatus.DOWNLOADING) {
-                                ui = ui.copy(
-                                    appUpdate = ui.appUpdate.copy(
-                                        downloadedBytes = downloaded,
-                                        totalBytes = total,
-                                        activeMirror = mirror,
-                                    ),
-                                )
-                            }
+                            ui = ui.copy(
+                                appUpdate = ui.appUpdate.copy(
+                                    status = AppUpdateStatus.DOWNLOADING,
+                                    downloadedBytes = downloaded,
+                                    totalBytes = if (total > 0L) total else ui.appUpdate.totalBytes,
+                                    activeMirror = mirror,
+                                ),
+                            )
                         }
                     }
                 }
                 ui = ui.copy(
                     appUpdate = ui.appUpdate.copy(
                         status = AppUpdateStatus.READY_TO_INSTALL,
-                        downloadedBytes = apkFile.length(),
-                        totalBytes = apkFile.length(),
-                        downloadedApkPath = apkFile.absolutePath,
-                        errorMessage = null,
+                        downloadedApkPath = file.absolutePath,
                     ),
                 )
-                val targetActivity = activityRef.get()
-                if (targetActivity != null && !targetActivity.isFinishing && !targetActivity.isDestroyed) {
-                    launchInstaller(targetActivity, apkFile)
-                }
-            } catch (_: CancellationException) {
-                ui = ui.copy(
-                    appUpdate = ui.appUpdate.copy(
-                        status = AppUpdateStatus.AVAILABLE,
-                        downloadedBytes = 0L,
-                        activeMirror = "",
-                        errorMessage = null,
-                    ),
-                )
+                launchInstaller(activity, file)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 ui = ui.copy(
                     appUpdate = ui.appUpdate.copy(
-                        status = AppUpdateStatus.AVAILABLE,
-                        downloadedBytes = 0L,
-                        activeMirror = "",
-                        errorMessage = e.message ?: "下载失败，请重试或前往浏览器下载",
+                        status = AppUpdateStatus.ERROR,
+                        errorMessage = e.message ?: "下载更新失败",
                     ),
                 )
             }
@@ -1783,6 +1765,7 @@ internal object WatchLinkController {
         if (ui.appUpdate.status == AppUpdateStatus.DOWNLOADING) {
             updateJob?.cancel()
             updateJob = null
+            ui = ui.copy(appUpdate = ui.appUpdate.copy(status = AppUpdateStatus.AVAILABLE))
         }
     }
 
@@ -1792,13 +1775,15 @@ internal object WatchLinkController {
                 ui = ui.copy(message = null)
             }
             AppUpdater.InstallOutcome.NeedsUnknownSourcesPermission -> {
-                ui = ui.copy(message = "请先在系统设置中允许 WatchLink 安装未知应用，授权后返回点击「立即安装」。")
+                ui = ui.copy(message = "请先在系统设置中允许 HyperWatchLink 安装未知应用，授权后返回点击「立即安装」。")
             }
             is AppUpdater.InstallOutcome.Failed -> {
                 ui = ui.copy(message = outcome.message)
             }
         }
     }
+
+
 
     fun shareDiagnostics(activity: Activity) {
         if (ui.sharing) return

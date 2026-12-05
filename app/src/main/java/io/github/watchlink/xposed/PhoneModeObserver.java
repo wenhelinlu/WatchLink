@@ -13,6 +13,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
+import io.github.watchlink.alarm.probe.RomFamily;
 import io.github.watchlink.notify.NotificationDndPolicy;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +24,11 @@ import java.util.concurrent.Executor;
  * Tracks phone DND, unlocked screen state, ColorOS ZenSpace (deep + light zen) / Focus Mode,
  * and ColorOS Game Space foreground state via BroadcastReceiver + ContentObserver into volatile
  * memory fields so hook callbacks never perform Binder or ContentResolver I/O.
+ *
+ * <p>On HyperOS the ColorOS-only settings keys do not exist, so focus state falls back to the
+ * AOSP interruption filter (which HyperOS keeps) and the Xiaomi Clock bedtime flag. Game-space
+ * foreground state has no verified system key on HyperOS and is reported false rather than
+ * guessed, so the "silent while gaming" rule simply cannot fire there.</p>
  */
 final class PhoneModeObserver {
     private static final String KEY_ZEN_MODE = "zen_mode";
@@ -35,6 +41,7 @@ final class PhoneModeObserver {
 
     private final Context app;
     private final Executor worker;
+    private final RomFamily rom = RomFamily.current();
     private final List<BroadcastReceiver> receivers = new ArrayList<>();
     private final List<ContentObserver> observers = new ArrayList<>();
 
@@ -43,6 +50,9 @@ final class PhoneModeObserver {
     private volatile boolean screenUnlocked;
     private volatile boolean focusActive;
     private volatile boolean gameForeground;
+    private volatile int interruptionFilter = NotificationDndPolicy.INTERRUPTION_FILTER_UNKNOWN;
+    /** HyperOS only: set by the Clock adapter while Xiaomi's bedtime/zen window is armed. */
+    private volatile boolean bedtimeActive;
 
     PhoneModeObserver(Context app, Executor worker) {
         this.app = app;
@@ -55,6 +65,10 @@ final class PhoneModeObserver {
         registerDndAndScreenReceivers();
         Handler mainHandler = new Handler(Looper.getMainLooper());
         observeUri(Settings.Global.getUriFor(KEY_ZEN_MODE), mainHandler, this::refreshDnd);
+        if (rom == RomFamily.HYPEROS) {
+            // HyperOS has no vendor focus keys; the interruption filter is the only stable signal.
+            return;
+        }
         observeUri(Settings.Secure.getUriFor(KEY_BREATH_MODE), mainHandler, this::refreshFocus);
         observeUri(Settings.Global.getUriFor(KEY_BREATH_MODE), mainHandler, this::refreshFocus);
         observeUri(Settings.Secure.getUriFor(KEY_LIGHT_BREATH_MODE), mainHandler, this::refreshFocus);
@@ -98,6 +112,7 @@ final class PhoneModeObserver {
             NotificationManager nm = app.getSystemService(NotificationManager.class);
             if (nm != null) filter = nm.getCurrentInterruptionFilter();
         } catch (RuntimeException ignored) {}
+        interruptionFilter = filter;
         int zenMode = readGlobalInt(KEY_ZEN_MODE);
         dndActive = NotificationDndPolicy.isPhoneDndActive(filter, zenMode);
     }
@@ -117,6 +132,10 @@ final class PhoneModeObserver {
     }
 
     private void refreshFocus() {
+        if (rom == RomFamily.HYPEROS) {
+            focusActive = NotificationDndPolicy.isHyperOsFocusActive(interruptionFilter, bedtimeActive);
+            return;
+        }
         focusActive = NotificationDndPolicy.isFocusOrZenSpaceActive(
                 readSecureInt(KEY_BREATH_MODE),
                 readGlobalInt(KEY_BREATH_MODE),
@@ -125,7 +144,20 @@ final class PhoneModeObserver {
                 readSecureInt(KEY_FOCUS_SWITCH_NEW));
     }
 
+    /** HyperOS only: published by the Clock adapter when Xiaomi's bedtime window arms/disarms. */
+    void setBedtimeActive(boolean activeBedtime) {
+        bedtimeActive = activeBedtime;
+        if (rom == RomFamily.HYPEROS) refreshFocus();
+    }
+
     private void refreshGame() {
+        if (rom == RomFamily.HYPEROS) {
+            // No verified HyperOS system key exposes "a game is in the foreground". Report false
+            // rather than guess, so the silent-while-gaming rule stays inert instead of firing
+            // on unrelated alarms. ColorOS keys are still read below for that ROM.
+            gameForeground = false;
+            return;
+        }
         gameForeground = NotificationDndPolicy.isGameForegroundActive(
                 readGlobalInt(KEY_GAME_MODE_VALUE),
                 readGlobalInt(KEY_GAME_MODE_DELAYED));

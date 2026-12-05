@@ -11,6 +11,7 @@ import androidx.annotation.RequiresApi;
 import io.github.libxposed.api.XposedInterface;
 import io.github.watchlink.BuildConfig;
 import io.github.watchlink.alarm.probe.ProbeLog;
+import io.github.watchlink.alarm.probe.RomFamily;
 import io.github.watchlink.alarm.probe.SenderVerifier;
 import io.github.watchlink.alarm.probe.TargetProfile;
 import io.github.watchlink.diagnostics.DiagnosticShare;
@@ -39,6 +40,8 @@ final class AlarmObserverInstaller {
     private AutoCloseable diagnosticHandle;
     private BroadcastReceiver scopeWitnessReceiver;
     private ClockNovemberLive clockLive;
+    private HyperOsClockBridge hyperOsClock;
+    private HyperOsDeliveryPipeline hyperOsDelivery;
     private ClockCountdownBridge clockTimer;
     private CalendarLiveBridge calendarLive;
     private HealthAlarmBridge healthBridge;
@@ -76,10 +79,23 @@ final class AlarmObserverInstaller {
         ClockSymbolResolver.Symbols preScannedClock = null;
         CalendarSymbolResolver.Symbols preScannedCalendar = null;
         try {
+            // The diagnostic journal must exist before anything can fail below. Otherwise an early
+            // ClassNotFoundException is written to logcat only and the exported report shows an
+            // empty host section with no way to tell what went wrong.
+            Context bootstrap = readyApplication;
+            if (bootstrap == null) bootstrap = threadApplication();
+            if (bootstrap != null) {
+                try { io.github.watchlink.diagnostics.DiagnosticJournal.install(bootstrap); }
+                catch (RuntimeException ignored) { /* Diagnostics stay logcat-only. */ }
+            }
+            ProbeLog.info("REMINDER_INSTALL_BEGIN source=" + profile + " rom=" + RomFamily.current()
+                    + " ready_context=" + (readyApplication != null));
+
             Context context = readyApplication;
             if (context == null) {
                 String appGetter = profile == TargetProfile.CALENDAR ? "t" : "k";
-                if (profile == TargetProfile.CLOCK) {
+                if (profile == TargetProfile.CLOCK && !useHyperOsClock(hostContext)
+                        && RomFamily.current() != RomFamily.HYPEROS) {
                     preScannedClock = ClockSymbolResolver.scanApk(sources);
                     if (preScannedClock != null) appGetter = preScannedClock.applicationGetter();
                 } else if (profile == TargetProfile.CALENDAR) {
@@ -89,8 +105,10 @@ final class AlarmObserverInstaller {
                 context = legacyApplicationContext(profile, appGetter);
             }
             if (closed.get()) return;
-            if (context == null || !profile.packageName.equals(context.getPackageName())
+            if (context == null || !profile.ownsPackage(context.getPackageName())
                     || !SenderVerifier.trustedReminderTarget(context, profile)) {
+                ProbeLog.info("REMINDER_TARGET_IDENTITY package_match="
+                        + (context != null && profile.ownsPackage(context.getPackageName())));
                 throw new IllegalStateException("REMINDER_TARGET_IDENTITY");
             }
             hostContext = context.getApplicationContext();
@@ -115,7 +133,9 @@ final class AlarmObserverInstaller {
                     : "REMOTE_PREFS_UNAVAILABLE source=" + profile);
 
             boolean localControl = false;
-            if (profile == TargetProfile.CLOCK) {
+            if (profile == TargetProfile.CLOCK && useHyperOsClock(hostContext)) {
+                localControl = installHyperOsClock(settings);
+            } else if (profile == TargetProfile.CLOCK) {
                 ApkSymbolCache symbolCache = new ApkSymbolCache(hostContext, "clock");
                 ClockSymbolResolver.Symbols symbols = preScannedClock != null
                         ? preScannedClock : ClockSymbolResolver.resolve(symbolCache, sources);
@@ -216,9 +236,47 @@ final class AlarmObserverInstaller {
         }
     }
 
+    /**
+     * Chooses the clock ABI from the host package that was actually injected, not from the detected
+     * ROM. The two normally agree, but a host process can fail to read the vendor property while
+     * the owner UI reads it fine, and then the ROM guess would select the wrong adapter and install
+     * nothing at all.
+     */
+    private static boolean useHyperOsClock(Context host) {
+        return host != null && "com.android.deskclock".equals(host.getPackageName());
+    }
+
+    /**
+     * Xiaomi Clock adapter. Xiaomi ships this app unobfuscated, so the contract resolves straight
+     * off the live class loader; when it does not match, this throws and the caller degrades
+     * exactly like an unsupported ColorOS Clock build.
+     */
+    private boolean installHyperOsClock(HostSettings settings) throws Exception {
+        HyperOsClockSymbols symbols = HyperOsClockSymbols.resolve(loader);
+        if (symbols == null || !symbols.complete()) {
+            ProbeLog.info("HYPEROS_CLOCK_SYMBOLS_UNAVAILABLE source=CLOCK");
+            throw new NoSuchMethodException("HyperOS clock symbols unavailable");
+        }
+        HyperOsAlarmInventory inventory = new HyperOsAlarmInventory(hostContext);
+        HyperOsDeliveryPipeline delivery = new HyperOsDeliveryPipeline(hostContext, ownerUid, settings, symbols, this);
+        HyperOsClockBridge bridge = new HyperOsClockBridge(symbols, inventory, delivery);
+        if (!bridge.install(this)) {
+            throw new NoSuchMethodException("HyperOS clock adapter unavailable");
+        }
+        hyperOsClock = bridge;
+        hyperOsDelivery = delivery;
+        delivery.attach(bridge);
+        boolean localControl = bridge.actionsResolved();
+        bridge.registerVerified(hostContext, localControl);
+        if (!localControl) ProbeLog.info("REMINDER_CLOCK_ACTIONS_UNAVAILABLE source=HYPEROS");
+        delivery.register();
+        return localControl;
+    }
+
     synchronized boolean isBusy() {
         return (earlyHost != null && earlyHost.busy()) || (earlyClock != null && earlyClock.busy())
                 || (clockTimer != null && clockTimer.busy()) || (clockLive != null && clockLive.hasActiveRing())
+                || (hyperOsClock != null && hyperOsClock.hasActiveRing())
                 || (calendarLive != null && calendarLive.hasActiveRing())
                 || (healthBridge != null && healthBridge.hasActiveSession());
     }
@@ -253,6 +311,14 @@ final class AlarmObserverInstaller {
             catch (RuntimeException failure) { ProbeLog.failure("CLOCK_ACTION_UNREGISTER_FAILED", failure); }
             clockLive = null;
         }
+        if (hyperOsClock != null) {
+            try { hyperOsClock.close(); } catch (RuntimeException ignored) {}
+            hyperOsClock = null;
+        }
+        if (hyperOsDelivery != null) {
+            try { hyperOsDelivery.close(); } catch (RuntimeException ignored) {}
+            hyperOsDelivery = null;
+        }
         if (calendarLive != null) {
             try { calendarLive.close(); } catch (RuntimeException ignored) {}
             calendarLive = null;
@@ -283,7 +349,22 @@ final class AlarmObserverInstaller {
     private Context legacyApplicationContext(TargetProfile target, String appGetter)
             throws ReflectiveOperationException {
         Method getter;
-        if (target == TargetProfile.CLOCK) {
+        if (target == TargetProfile.CLOCK && useHyperOsClock(hostContext)) {
+            // Xiaomi's Clock has no ColorOS AlarmClockApplication; without this branch the load
+            // below throws ClassNotFoundException and the whole adapter aborts before any hook.
+            Class<?> application = null;
+            for (String name : new String[]{HyperOsClockSymbols.APP, "com.android.deskclock.DeskClockApplication"}) {
+                try {
+                    application = target(name);
+                    if (application != null) break;
+                } catch (ClassNotFoundException | IllegalStateException absent) { /* Try the next one. */ }
+            }
+            if (application == null) throw new NoSuchMethodException("HyperOS clock application");
+            if (!Context.class.isAssignableFrom(application)) throw new NoSuchMethodException("HyperOS clock application");
+            getter = staticMethodOrNull(application, "getInstance", Context.class);
+            if (getter == null) getter = staticMethodOrNull(application, "getApplication", application);
+            if (getter == null) return threadApplication();
+        } else if (target == TargetProfile.CLOCK) {
             Class<?> application = target(ClockSymbolResolver.APPLICATION);
             if (!Context.class.isAssignableFrom(application)) throw new NoSuchMethodException("Clock application");
             getter = staticMethod(application, appGetter, application);
@@ -308,7 +389,22 @@ final class AlarmObserverInstaller {
                 return null;
             }
         }
-        return null;
+        return threadApplication();
+    }
+
+    /**
+     * Last-resort host context from ActivityThread.currentApplication(). Xiaomi's Clock may not
+     * expose a usable static application accessor, but the thread-local Application is always set
+     * before any hook can be installed.
+     */
+    private Context threadApplication() {
+        try {
+            Class<?> at = Class.forName("android.app.ActivityThread");
+            Object app = at.getMethod("currentApplication").invoke(null);
+            return app instanceof Context context ? context.getApplicationContext() : null;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            return null;
+        }
     }
 
     /** Clock or Calendar can start at LOCKED_BOOT_COMPLETED and keep that process after first unlock. */
@@ -380,6 +476,12 @@ final class AlarmObserverInstaller {
             throw new NoSuchMethodException("Unexpected static target shape");
         }
         return result;
+    }
+
+    /** Non-throwing variant for optional host accessors that differ between Clock builds. */
+    Method staticMethodOrNull(Class<?> type, String name, Class<?> returns, Class<?>... arguments) {
+        try { return staticMethod(type, name, returns, arguments); }
+        catch (ReflectiveOperationException | RuntimeException absent) { return null; }
     }
 
     interface Capture { void after(XposedInterface.Chain chain, Object result) throws Exception; }

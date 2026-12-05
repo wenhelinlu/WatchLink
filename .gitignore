@@ -14,6 +14,12 @@ Thumbs.db
 local.properties
 *.jks
 *.keystore
+keystore.properties
+
+# Transient reverse-engineering scratch space for verifying host ABIs
+.apk-analysis/
+.apk2/
+.apk3/
 
 # Build artifacts & local archives
 *.apk
@@ -28,3 +34,6 @@ tools/
 backups/
 AGENTS.md
 __pycache__/
+
+# User-provided diagnostic dumps
+log/

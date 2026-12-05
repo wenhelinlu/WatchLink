@@ -135,23 +135,53 @@ public class ModuleScopeTest {
         assertEquals("UNSUPPORTED", ModuleScope.summarizeHotReload(Set.of("UNSUPPORTED", "SUCCEEDED")));
     }
 
-    @Test public void scopeListContainsClockCalendarHealthWirelessUmsAndMyDevicesWithoutSystemUi() throws Exception {
+    @Test public void scopeListDeclaresEveryHostAdapterForBothSupportedRomsWithoutSystemUi() throws Exception {
         List<String> declared = Files.readAllLines(Path.of("src/main/resources/META-INF/xposed/scope.list"));
-        String clock = TargetProfile.CLOCK.packageName;
-        String calendar = TargetProfile.CALENDAR.packageName;
-        String health = TargetProfile.HEALTH.packageName;
-        String wireless = TargetProfile.WIRELESS_SETTINGS.packageName;
-        String ums = TargetProfile.UMS.packageName;
-        String myDevices = TargetProfile.MY_DEVICES.packageName;
-        assertEquals(Set.of(clock, calendar, health, wireless, ums, myDevices), Set.copyOf(declared));
+        // The static scope list is shipped once and must cover both ROMs, because LSPosed grants are
+        // per package and the installed ROM is only known at runtime.
+        assertTrue(declared.contains("com.coloros.alarmclock"));
+        assertTrue(declared.contains("com.android.deskclock"));
+        assertTrue(declared.contains("com.coloros.calendar"));
+        assertTrue(declared.contains("com.android.calendar"));
+        assertTrue(declared.contains("com.huawei.health"));
+        assertTrue(declared.contains("com.oplus.wirelesssettings"));
+        assertTrue(declared.contains("com.android.settings"));
+        assertTrue(declared.contains("com.oplus.pantanal.ums"));
+        assertTrue(declared.contains("com.heytap.mydevices"));
+        assertEquals("no duplicate scopes", declared.size(), Set.copyOf(declared).size());
         assertFalse(declared.contains("com.android.systemui"));
-        assertEquals(List.of(clock, health), ModuleScope.missingFrom(List.of()));
-        assertEquals(List.of(clock), ModuleScope.missingFrom(List.of(health)));
-        assertEquals(List.of(health), ModuleScope.missingFrom(List.of(clock)));
-        assertTrue(ModuleScope.missingFrom(List.of(clock, health)).isEmpty());
-        assertEquals(List.of(calendar, wireless, ums, myDevices),
-                ModuleScope.missingPackages(ModuleScope.OPTIONAL_PACKAGES, List.of(clock, health)));
-        assertTrue(ModuleScope.missingPackages(ModuleScope.OPTIONAL_PACKAGES,
-                List.of(clock, health, calendar, wireless, ums, myDevices)).isEmpty());
+        assertFalse(declared.contains("system"));
+
+        // Only hosts this ROM actually ships may be requested; Health is always required.
+        assertTrue(ModuleScope.REQUIRED_PACKAGES.contains(TargetProfile.HEALTH.packageName));
+        assertTrue(ModuleScope.REQUIRED_PACKAGES.contains(TargetProfile.CLOCK.packageName));
+        assertEquals(2, ModuleScope.REQUIRED_PACKAGES.size());
+        for (String optional : ModuleScope.OPTIONAL_PACKAGES) {
+            assertFalse("optional scopes must be ROM-supported: " + optional,
+                    optional.startsWith("io.github.watchlink.absent."));
+        }
+        assertEquals(ModuleScope.REQUIRED_PACKAGES, ModuleScope.missingFrom(List.of()));
+        assertTrue(ModuleScope.missingFrom(ModuleScope.REQUIRED_PACKAGES).isEmpty());
+        assertEquals(List.of(TargetProfile.CLOCK.packageName),
+                ModuleScope.missingFrom(List.of(TargetProfile.HEALTH.packageName)));
+        assertEquals(List.of(TargetProfile.HEALTH.packageName),
+                ModuleScope.missingFrom(List.of(TargetProfile.CLOCK.packageName)));
+    }
+
+    @Test public void everyDeclaredScopeIsEitherRequiredOrOptionalOnThisRom() throws Exception {
+        List<String> declared = Files.readAllLines(Path.of("src/main/resources/META-INF/xposed/scope.list"));
+        Set<String> known = new java.util.HashSet<>(ModuleScope.REQUIRED_PACKAGES);
+        known.addAll(ModuleScope.OPTIONAL_PACKAGES);
+        for (String pkg : declared) {
+            // Every shipped scope must map to a profile this ROM can actually target, otherwise
+            // WatchLink would declare a scope it can never use.
+            TargetProfile profile = null;
+            for (TargetProfile candidate : TargetProfile.values()) {
+                if (candidate.packageName.equals(pkg)) profile = candidate;
+            }
+            if (profile != null && profile.supported()) {
+                assertTrue("supported scope not requestable: " + pkg, known.contains(pkg));
+            }
+        }
     }
 }

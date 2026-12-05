@@ -116,6 +116,10 @@ public final class DiagnosticShare {
         String local;
         try { local = DiagnosticJournal.snapshot(); }
         catch (IOException | RuntimeException unavailable) { local = null; }
+        String early = DiagnosticJournal.readOwnerEarlyJournals(app);
+        if (!early.isBlank()) {
+            report.append("\n[宿主早期启动]\n").append(early).append('\n');
+        }
         section(report, "WatchLink", version(app, OWNER), local, "本地记录读取失败");
         for (TargetProfile target : TargetProfile.values()) {
             String unavailable = Build.VERSION.SDK_INT < 34 ? "此 Android 版本不支持验证宿主来源"

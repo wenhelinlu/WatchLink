@@ -10,10 +10,15 @@ import java.util.regex.Pattern;
 
 /**
  * Pure-Java release metadata parser, semantic version comparator, SHA256SUMS parser,
- * and China-mainland GitHub CDN endpoint builder for WatchLink's on-demand update checker.
+ * and China-mainland GitHub CDN endpoint builder for HyperWatchLink's on-demand update checker.
+ *
+ * <p>Releases are read from this fork's own repository. It intentionally does <b>not</b> track the
+ * upstream project: upstream builds lack the HyperOS host adapters, so installing one over this app
+ * would silently remove the alarm bridge. Pointing the feed at the fork is what makes the update
+ * check safe to offer at all.</p>
  */
 public final class ReleaseUpdateModel {
-    public static final String GITHUB_OWNER = "maimaiguanfan";
+    public static final String GITHUB_OWNER = "wenhelinlu";
     public static final String GITHUB_REPO = "WatchLink";
     public static final String REPO_URL = "https://github.com/" + GITHUB_OWNER + "/" + GITHUB_REPO;
     public static final String RELEASES_PAGE_URL = REPO_URL + "/releases";

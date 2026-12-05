@@ -11,7 +11,13 @@ public final class SenderVerifier {
 
     /** Verifies the scoped package is installed and has a valid application UID. */
     public static boolean trustedReminderTarget(Context context, TargetProfile profile) {
-        return profile != null && authenticatedPackage(context, profile, profile.packageName, null) != null;
+        if (profile == null) return false;
+        // Accept either the ROM-resolved package or the other skin's build, so a host process
+        // whose vendor-property detection failed still authenticates against its real identity.
+        for (String candidate : profile.allPackages()) {
+            if (authenticatedPackage(context, profile, candidate, null) != null) return true;
+        }
+        return false;
     }
 
     /** Verifies an incoming IPC sender against the currently installed scoped package UID. */
@@ -20,7 +26,7 @@ public final class SenderVerifier {
     }
 
     private static PackageInfo authenticatedPackage(Context context, TargetProfile profile, String pkg, Integer uid) {
-        if (Build.VERSION.SDK_INT < 34 || profile == null || !profile.packageName.equals(pkg)) return null;
+        if (Build.VERSION.SDK_INT < 34 || profile == null || !profile.ownsPackage(pkg)) return null;
         try {
             PackageInfo info = context.getPackageManager().getPackageInfo(pkg, 0);
             if (info.applicationInfo == null) return null;

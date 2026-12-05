@@ -21,6 +21,7 @@ import io.github.watchlink.BuildConfig;
 import io.github.watchlink.alarm.probe.ProbeLog;
 import io.github.watchlink.alarm.probe.SenderVerifier;
 import io.github.watchlink.alarm.probe.TargetProfile;
+import io.github.watchlink.live.HyperOsFocusParser;
 import io.github.watchlink.live.LiveWindowPayload;
 import io.github.watchlink.live.LiveWindowWire;
 import io.github.watchlink.live.LiveRefreshWire;
@@ -556,6 +557,10 @@ final class HealthDaemonLiveBridge {
             Notification n = sbn.getNotification();
             if (n == null) return null;
             Bundle extras = n.extras;
+            // HyperOS carries its live-activity state as a documented string extra on an otherwise
+            // ordinary notification, so it is read first and needs no SystemUI hook at all.
+            LiveWindowPayload focus = extractFocusPayload(sbn, n, extras);
+            if (focus != null) return focus;
             boolean promoted = callBool(isPromotedMethod, n);
             String template = extras == null ? null : extras.getString(Notification.EXTRA_TEMPLATE);
             Object rawOplus = extras == null ? null : extras.get("oplusLiveAlertAppConfig");
@@ -584,6 +589,27 @@ final class HealthDaemonLiveBridge {
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    /**
+     * Xiaomi HyperOS 焦点通知 / 超级岛 (Channel A equivalent). No SystemUI hook and no Xiaomi
+     * signature are needed: the state is a plain {@code miui.focus.param} string extra, so the
+     * existing Huawei Health notification listener already sees it.
+     */
+    private LiveWindowPayload extractFocusPayload(StatusBarNotification sbn, Notification n, Bundle extras) {
+        if (extras == null) return null;
+        Object raw;
+        try {
+            raw = extras.get(HyperOsFocusParser.EXTRA_FOCUS_PARAM);
+        } catch (RuntimeException unreadable) {
+            return null;
+        }
+        if (!(raw instanceof String param) || !HyperOsFocusParser.isFocusPayload(param)) return null;
+        String key = "focus:" + (sbn.getKey() == null ? sbn.getPackageName() : sbn.getKey().trim());
+        LiveWindowPayload payload = HyperOsFocusParser.parse(
+                key, sbn.getPackageName(), cachedAppLabel(sbn.getPackageName()), param, n.flags);
+        if (payload != null) ProbeLog.info("DAEMON_FOCUS_LIVE source=HYPEROS");
+        return payload;
     }
 
     private void closeIfTracked(StatusBarNotification sbn) {

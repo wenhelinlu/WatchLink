@@ -13,8 +13,10 @@ public class HuaweiReminderServiceTest {
     }
 
     @Test public void dailyIdentifierIsScopedToUnifiedApplicationId() {
-        assertEquals("io.github.maimaiguanfan.watchlink", BuildConfig.APPLICATION_ID);
-        assertEquals("io.github.maimaiguanfan.watchlink.daily-run-42-1",
+        // Asserted against BuildConfig so the test follows the fork's own applicationId instead of
+        // hardcoding the upstream one.
+        assertEquals("io.github.wenhelinlu.hyperwatchlink", BuildConfig.APPLICATION_ID);
+        assertEquals(BuildConfig.APPLICATION_ID + ".daily-run-42-1",
                 HuaweiReminderService.dailyIdentifier("run", 42, 1));
     }
 

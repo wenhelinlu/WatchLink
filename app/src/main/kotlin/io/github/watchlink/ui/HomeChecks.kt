@@ -1,17 +1,29 @@
 package io.github.watchlink.ui
 
+import io.github.watchlink.alarm.probe.RomFamily
 import io.github.watchlink.setup.ModuleScope
 import io.github.watchlink.validation.CalendarHostControl
 import io.github.watchlink.validation.ClockHostControl
 import io.github.watchlink.validation.HealthHostControl
 import io.github.watchlink.validation.HuaweiReminderService
 
-internal const val VERIFIED_CLOCK = "17.6.100"
-internal const val VERIFIED_CALENDAR = "17.6.30"
+/** Host versions verified per ROM. The Xiaomi Clock is unobfuscated and resolved structurally. */
+internal val VERIFIED_CLOCK: String? =
+    if (RomFamily.current().isHyperOs) null else "17.6.100"
+
+internal val VERIFIED_CALENDAR: String? =
+    if (RomFamily.current().isHyperOs) null else "17.6.30"
+
 internal const val VERIFIED_HEALTH = "17.0.10.330"
-internal const val VERIFIED_WIRELESS = "17.6.5"
-internal const val VERIFIED_UMS = "17.22.8"
-internal const val VERIFIED_MY_DEVICES = "17.25.15"
+
+internal val VERIFIED_WIRELESS: String? =
+    if (RomFamily.current().isHyperOs) null else "17.6.5"
+
+internal val VERIFIED_UMS: String? =
+    if (RomFamily.current().isHyperOs) null else "17.22.8"
+
+internal val VERIFIED_MY_DEVICES: String? =
+    if (RomFamily.current().isHyperOs) null else "17.25.15"
 
 internal enum class SetupIssue {
     HOST_STALE,

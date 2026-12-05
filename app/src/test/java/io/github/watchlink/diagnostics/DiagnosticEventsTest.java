@@ -5,6 +5,38 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public final class DiagnosticEventsTest {
+    /**
+     * Every event the HyperOS clock adapter can emit must survive the export allowlist. If one is
+     * missing the host section exports empty and the failure is invisible — which is exactly the
+     * symptom that made the first HyperOS bug report undiagnosable.
+     */
+    @Test public void hyperOsClockAdapterEventsAreAlwaysExportable() {
+        for (String event : new String[]{
+                "REMINDER_INSTALL_BEGIN", "HYPEROS_CLOCK_ADAPTER_READY",
+                "HYPEROS_CLOCK_ADAPTER_UNAVAILABLE", "HYPEROS_CLOCK_SYMBOLS_UNAVAILABLE",
+                "HYPEROS_CLOCK_DELIVERY_READY", "HYPEROS_CLOCK_PENDING_REPLAY",
+                "HYPEROS_CLOCK_PENDING_EXPIRED", "HYPEROS_CLOCK_OCCURRENCE_UNAVAILABLE",
+                "HYPEROS_CLOCK_OCCURRENCE_READ_FAILED", "HYPEROS_CLOCK_OCCURRENCE_INVALID",
+                "HYPEROS_CLOCK_ACTION_BINDING_UNAVAILABLE", "HYPEROS_CLOCK_ACTION_UNSUPPORTED",
+                "HYPEROS_CLOCK_ACTION_APPLIED", "HYPEROS_CLOCK_ACTION_FAILED",
+                "HYPEROS_CLOCK_INVENTORY_UNAVAILABLE", "HYPEROS_CLOCK_RESCHEDULE_UNAVAILABLE",
+                "HYPEROS_CLOCK_QUEUE_FULL", "DAEMON_FOCUS_LIVE"}) {
+            assertEquals(event, DiagnosticEvents.event(event));
+        }
+    }
+
+    @Test public void hyperOsClockFieldsAreExportableAndCarryNoAlarmContent() {
+        assertEquals("REMINDER_INSTALL_BEGIN source=CLOCK rom=HYPEROS ready_context=false",
+                DiagnosticEvents.event("REMINDER_INSTALL_BEGIN source=CLOCK rom=HYPEROS ready_context=false"));
+        assertEquals("HYPEROS_CLOCK_DELIVERY_READY local_clock_control=true",
+                DiagnosticEvents.event("HYPEROS_CLOCK_DELIVERY_READY local_clock_control=true"));
+        assertEquals("HYPEROS_CLOCK_ACTION_APPLIED operation=DISMISS",
+                DiagnosticEvents.event("HYPEROS_CLOCK_ACTION_APPLIED operation=DISMISS"));
+        // Alarm labels, times and ids must never reach the export.
+        assertEquals("HYPEROS_CLOCK_ACTION_APPLIED operation=DISMISS",
+                DiagnosticEvents.event("HYPEROS_CLOCK_ACTION_APPLIED operation=DISMISS label=起床 time=123"));
+    }
+
     @Test public void notificationRemovalStagesIdentifyDingTalkWithoutExportingNotificationIdentity() {
         for (String event : new String[]{"HEALTH_NOTIFY_REMOVAL_CAPTURED", "HEALTH_NOTIFY_REMOVAL_SOURCE_REMOVED",
                 "HEALTH_NOTIFY_REMOVAL_SUBMITTED"}) {

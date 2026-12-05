@@ -75,6 +75,30 @@ public final class NotificationDndPolicy {
     }
 
     /**
+     * Evaluates **Xiaomi HyperOS** bedtime / focus ("就寝模式" / 专注模式) without relying on a
+     * vendor Settings key, which is unstable across HyperOS releases.
+     *
+     * <p>Inputs are OS-reported facts only:</p>
+     * <ul>
+     *   <li>{@code interruptionFilter} — {@code NotificationManager.getCurrentInterruptionFilter()}.
+     *       HyperOS keeps AOSP's Zen plumbing and only rebuilds the SystemUI presentation, so a
+     *       non-{@code ALL} filter is authoritative.</li>
+     *   <li>{@code bedtimeActive} — Xiaomi Clock's own bedtime flag, read by the Clock adapter when
+     *       it is available. Optional; false when Clock is not hooked.</li>
+     * </ul>
+     *
+     * <p>Deliberately <b>not</b> used: a literal {@code Settings.System "silence_mode"} check. That
+     * key was reported by an early adapter sketch but could not be verified against any HyperOS
+     * build, and its "4" collides with AOSP's {@code INTERRUPTION_FILTER_ALARMS}. Relying on an
+     * unverified key would either silently break or spuriously mute the watch.</p>
+     */
+    public static boolean isHyperOsFocusActive(int interruptionFilter, boolean bedtimeActive) {
+        return bedtimeActive || interruptionFilter == INTERRUPTION_FILTER_PRIORITY
+                || interruptionFilter == INTERRUPTION_FILTER_NONE
+                || interruptionFilter == INTERRUPTION_FILTER_ALARMS;
+    }
+
+    /**
      * Evaluates whether ColorOS Game Space currently has a game in the foreground.
      * Verified live on PLK110 ColorOS 17 (debug_gamemode_value and gamemode_delayed flip 0 -> 1).
      */

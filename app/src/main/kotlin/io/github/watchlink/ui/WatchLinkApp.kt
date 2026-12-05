@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.watchlink.BuildConfig
+import io.github.watchlink.alarm.probe.RomFamily
 import io.github.watchlink.alarm.probe.TargetProfile
 import io.github.watchlink.notify.DisconnectNotificationQueue
 import io.github.watchlink.notify.SleepVideoStopPolicy
@@ -53,6 +54,11 @@ import io.github.watchlink.validation.HuaweiReminderService
 import io.github.watchlink.wifi.WifiNetworkRecord
 import java.text.DateFormat
 import java.util.Date
+
+/** Snapshot of the ROM once per process; used only to pick user-facing wording. */
+internal object RomFlags {
+    val hyperOs: Boolean = RomFamily.current().isHyperOs
+}
 
 internal data class WifiBulkItem(
     val key: String,
@@ -878,12 +884,17 @@ private fun LazyListScope.livePage(
     val leadSec = state.effectiveGameFlashbackLeadSec
     val scope = state.scope
     val checks = state.checks
+    val hyperOs = RomFamily.current().isHyperOs
+    // HyperOS carries live-activity state as a notification extra, so reading it needs no extra
+    // Xiaomi scope at all; only ColorOS requires the Pantanal 智慧服务 scope.
     val umsTrusted = checks == null || checks.umsTrusted
-    val needsUmsScope = (liveEnabled || gameEnabled) && umsTrusted && scope?.frameworkConnected() == true && !scope.umsGranted()
+    val needsUmsScope = !hyperOs && (liveEnabled || gameEnabled) && umsTrusted
+            && scope?.frameworkConnected() == true && !scope.umsGranted()
 
     val liveSummary = when {
         !state.canToggleLiveWindow -> "请先启用模块或打开运动健康"
         needsUmsScope -> "需授权「智慧服务」以读取流体云"
+        hyperOs -> "静默同步焦点通知与超级岛进度（取餐码、外卖、打车、导航、快递、排号）"
         else -> "静默同步取餐码、外卖、打车、导航、出行、快递与排号"
     }
     val gameSummary = when {
@@ -891,10 +902,15 @@ private fun LazyListScope.livePage(
         else -> "同步游戏复活与起飞倒计时，游戏前台时自动提醒"
     }
 
-    item("live-regular-title") { SectionTitle("流体云与实况通知") }
+    item("live-regular-title") {
+        SectionTitle(if (hyperOs) "焦点通知、超级岛与实况通知" else "流体云与实况通知")
+    }
     item("live-regular-card") {
         Card(Modifier.fillMaxWidth()) {
-            SwitchRow("同步流体云与实况通知", liveSummary, liveEnabled, state.canToggleLiveWindow, onLiveWindowEnable)
+            SwitchRow(
+                if (hyperOs) "同步焦点通知与实况通知" else "同步流体云与实况通知",
+                liveSummary, liveEnabled, state.canToggleLiveWindow, onLiveWindowEnable,
+            )
             ExpandableSection(visible = needsUmsScope) {
                 HorizontalDivider()
                 if (scope?.requestPending() == true) {
@@ -1004,10 +1020,12 @@ private fun LazyListScope.notificationsPage(
     }
     val silentFocusSummary = when {
         !state.canToggleNotifySilentFocus -> "请先启用模块或打开运动健康"
+        RomFlags.hyperOs -> "开启勿扰或就寝模式时静默接收"
         else -> "开启禅定空间（含轻禅定）或专注模式时静默接收"
     }
     val silentGameSummary = when {
         !state.canToggleNotifySilentGame -> "请先启用模块或打开运动健康"
+        RomFlags.hyperOs -> "HyperOS 未提供可读的游戏前台系统状态，此项在 HyperOS 上不生效"
         else -> "游戏在前台运行时普通通知静默，游戏闪回不受影响"
     }
     val disconnectStageSummary = when {
@@ -1361,6 +1379,7 @@ private fun LazyListScope.batteryPage(
 
     val phoneFullSummary = when {
         !state.canToggleBatteryPhoneFullWatch -> "请先启用模块或打开运动健康"
+        RomFlags.hyperOs -> "手机完全充满时提醒手表，遵循静默推送规则（HyperOS 无 ColorOS 自定义充电上限读取）"
         else -> "手机完全充满或达到 ColorOS 充电上限时提醒手表（智能充电保护暂缓与旁路供电不触发），遵循静默推送规则"
     }
     val phoneLowSummary = when {
@@ -1613,9 +1632,11 @@ private fun LazyListScope.myDevicesPage(
     val scope = state.scope
     val checks = state.checks
     val trusted = checks == null || checks.myDevicesTrusted
+    val hyperOs = RomFamily.current().isHyperOs
     val needsScope = enabled && trusted && scope?.frameworkConnected() == true && !scope.myDevicesGranted()
 
     val cardSummary = when {
+        hyperOs -> "HyperOS 的融合设备中心未开放第三方设备卡片接口，此功能不可用"
         !trusted -> "未检测到 ColorOS 设备空间"
         !state.canToggleMyDevicesCard -> "请先启用模块或打开运动健康"
         needsScope -> "需授权「设备空间」作用域"
@@ -1850,7 +1871,9 @@ private fun LazyListScope.setupActions(
                             }
                         )
                         SetupIssue.SCOPE -> ScopeActions(state.scope, onRequestScope, onClock, onHealth, onRefresh)
-                        SetupIssue.CLOCK_APP -> Menu("检查系统时钟", "请确认已安装一加 / ColorOS 系统时钟。", onClock)
+                        SetupIssue.CLOCK_APP -> Menu("检查系统时钟",
+            if (RomFlags.hyperOs) "请确认已安装小米时钟（com.android.deskclock）。"
+            else "请确认已安装一加 / ColorOS 系统时钟。", onClock)
                         SetupIssue.CLOCK_CONTRACT -> BasicComponent(
                             title = "表端反控已保护性暂停",
                             summary = "提醒仍可同步到手表，当前时钟版本的表端停止/延后已自动禁用。"
@@ -2231,7 +2254,7 @@ private fun LazyListScope.aboutPage(
         Card(Modifier.fillMaxWidth()) {
             BasicComponent(
                 title = "版本信息",
-                summary = "WatchLink v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})\n" +
+                summary = "HyperWatchLink v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})\n" +
                     "包名：${BuildConfig.APPLICATION_ID}\n" +
                     "框架：LSPosed API ${BuildConfig.XPOSED_TARGET_API}（兼容 API ${BuildConfig.XPOSED_MIN_API}）"
             )
@@ -2261,7 +2284,7 @@ private fun UpdateCheckSection(
 ) {
     val busy = update.status == AppUpdateStatus.CHECKING || update.status == AppUpdateStatus.DOWNLOADING
     val summary = when (update.status) {
-        AppUpdateStatus.IDLE -> "当前版本 v${BuildConfig.VERSION_NAME}，通过国内 CDN 检测 GitHub 新版本"
+        AppUpdateStatus.IDLE -> "当前版本 v${BuildConfig.VERSION_NAME}，从本分支 GitHub Releases 检测新版本"
         AppUpdateStatus.CHECKING -> "正在通过国内 CDN 检测最新版本…"
         AppUpdateStatus.UP_TO_DATE -> {
             val src = update.release?.sourceLabel()?.takeIf { it.isNotBlank() }?.let { " · 节点 $it" }.orEmpty()

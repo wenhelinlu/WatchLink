@@ -1,12 +1,18 @@
-# WatchLink
+# HyperWatchLink
 
-面向 **ColorOS（一加 / OPPO / realme）↔ 华为手表** 的轻量、零后台 LSPosed 联动模块，补全华为手表与 ColorOS 之间的常用协同体验。
+面向 **Xiaomi HyperOS（小米 / Redmi / POCO）与 ColorOS（一加 / OPPO / realme）↔ 华为手表** 的轻量、零后台 LSPosed 联动模块，补全华为手表与手机之间的常用协同体验。
+
+> 本项目是 [wenhelinlu/WatchLink](https://github.com/wenhelinlu/WatchLink) 的独立分支，增加了
+> HyperOS 适配。**应用内更新检查指向本分支自己的 Releases，不跟随上游**——上游构建缺少
+> HyperOS 宿主适配器。`applicationId` 与原版不同，因此**可与原版共存**。
+> HyperOS 适配细节与已知限制见 [HYPEROS-ADAPTATION.md](HYPEROS-ADAPTATION.md)；
+> 构建、签名与发版见 [BUILDING.md](BUILDING.md)。
 
 ## 特性
 
 - **零后台运行**：全部开关默认关闭，配置通过 LSPosed `RemotePreferences` 持久化（不支持时回退宿主本地存储）。设置完成后即可关闭应用，重启后由宿主进程直接点对点协同。
 - **LSPosed API 102**：支持自动与手动热重载宿主（响铃期间自动延后保护）；联动功能内置 `dexlib2` 动态符号解析与 APK 指纹缓存，自动适配宿主升级。
-- **本地优先**：无后台联网与数据上传（网络权限仅用于手动检查 GitHub Releases 更新），不记录或持久化通知正文、闹钟/日程内容、Wi-Fi 明文密码及设备 MAC。
+- **本地优先**：日常运行无后台联网与数据上传，不记录或持久化通知正文、闹钟/日程内容、Wi-Fi 明文密码及设备 MAC。网络权限仅用于手动检查更新与安装下载的 APK。
 
 ## 主要功能
 
@@ -36,7 +42,7 @@
 - **手表提醒手机**：支持 `60%–100%` 自定义充电提醒阈值（默认 `100%`）及 `1%–80%` 自定义低电量提醒（默认 `20%`）。
 
 ### 6. 设备与网络
-- **ColorOS 设备空间**：将华为手表接入设备空间、桌面卡片及控制中心手表磁贴，展示同配色高清手表图标、连接状态、实时电量与充电样式；点击打开原生面板，提供华为运动健康、WatchLink 与蓝牙设置快捷入口。
+- **ColorOS 设备空间**：将华为手表接入设备空间、桌面卡片及控制中心手表磁贴，展示同配色高清手表图标、连接状态、实时电量与充电样式；点击打开原生面板，提供华为运动健康、HyperWatchLink 与蓝牙设置快捷入口。
 - **Wi-Fi 同步**：支持手机连入新网络时免 Root 自动下发手表，以及按需通过临时 Root 在内存中批量导入已保存网络（不展示、不保存明文密码，离开页面即清空）。
 
 ### 7. 运动健康净化
@@ -49,31 +55,38 @@
 
 ### 8. 界面与更新
 - 内置 Miuix 与 [COUI](https://github.com/suqi8/coui) 双界面风格，跟随系统深色模式，支持 Android 预测性返回手势。
-- 内置 GitHub Releases 手动检查更新，支持国内加速节点检测下载，安装前自动校验包名、SHA-256 与签名一致。
+- 内置手动检查更新：从**本分支的 GitHub Releases** 获取新版本，支持国内加速节点下载，安装前自动校验包名、SHA-256 与签名一致。
 
 ## 运行要求与作用域
 
-- **系统**：**ColorOS 17**（一加 / OPPO / realme），**ColorOS 16 请自测**
+- **系统**：**Xiaomi HyperOS 3 / 4（Android 16 / 17）**，或 **ColorOS 17**（一加 / OPPO / realme，ColorOS 16 请自测）
 - **应用与设备**：华为运动健康（`com.huawei.health`）+ 华为手表
 - **框架**：支持 Modern Xposed API 101 / 102 的 LSPosed 框架
 
-> 开发与实测环境：OnePlus PLK110（ColorOS 17）、HUAWEI WATCH 6 Pro（HarmonyOS `7.0.0.111`）、华为运动健康 `17.0.10.330`。
+> 开发与实测环境：Redmi K90 Pro Max（HyperOS 4 / Android 17）、HUAWEI WATCH 5、华为运动健康 `17.0.10.330`、小米时钟 `18.28.0`。
+> 上游原始验证环境为 OnePlus PLK110（ColorOS 17）+ HUAWEI WATCH 6 Pro。
 
-| 宿主应用 | 包名 | 对应功能 |
-| --- | --- | --- |
-| 系统时钟 | `com.coloros.alarmclock` | 手机闹钟、倒计时双向同步 |
-| 华为运动健康 | `com.huawei.health` | 表端通信、通知管理、电量提醒、入睡联动、后台净化 |
-| 系统日历 | `com.coloros.calendar` | 日程与待办强提醒同步 |
-| 智慧服务 | `com.oplus.pantanal.ums` | ColorOS 流体云与游戏闪回同步 |
-| 设备空间 | `com.heytap.mydevices` | 设备空间卡片、桌面卡片与控制中心手表磁贴 |
-| 无线设置 | `com.oplus.wirelesssettings` | 新连 Wi-Fi 免 Root 自动同步 |
+模块会按运行时检测到的 ROM 自动选择对应宿主，下表两套包名均已声明；未安装的一侧不会生效：
+
+| 宿主能力 | HyperOS 包名 | ColorOS 包名 | 对应功能 |
+| --- | --- | --- | --- |
+| 系统时钟 | `com.android.deskclock` | `com.coloros.alarmclock` | 手机闹钟双向同步（响铃 / 关闭 / 延后） |
+| 华为运动健康 | `com.huawei.health` | `com.huawei.health` | 表端通信、通知管理、电量提醒、入睡联动、后台净化 |
+| 系统日历 | `com.android.calendar` | `com.coloros.calendar` | 日程强提醒同步（HyperOS 暂不支持，见适配文档） |
+| 焦点通知 / 流体云 | 通知 extra，**无需额外作用域** | `com.oplus.pantanal.ums` | 实况窗与游戏闪回同步 |
+| 设备空间 | 暂无等价实现 | `com.heytap.mydevices` | 设备空间卡片与控制中心磁贴 |
+| 无线设置 | `com.android.settings` | `com.oplus.wirelesssettings` | 新连 Wi-Fi 自动同步（HyperOS 暂不支持） |
 
 ## 快速开始
 
-1. 安装 WatchLink（`io.github.maimaiguanfan.watchlink`）。
+1. 安装 HyperWatchLink（`io.github.wenhelinlu.hyperwatchlink`，可与原版 WatchLink 共存）。
 2. 在 LSPosed 管理器中启用模块，按需勾选上述作用域（也可在「状态与诊断」中直接申请）。
 3. 首次勾选后重启已勾选宿主；后续更新支持自动热重载（也可在「状态与诊断」手动重载，需 API 102）。
-4. 打开 WatchLink 按需开启功能，设置完成后关闭应用即可。
+4. 打开 HyperWatchLink 按需开启功能，设置完成后关闭应用即可。
+
+> **HyperOS 用户请注意**：华为健康的消息转发依赖进程存活，请在
+> 设置 → 应用设置 → 华为运动健康 / HMS Core → 打开「自启动」并将「省电策略」设为「无限制」，
+> 否则手表会漏消息（与本模块无关）。详见 [HYPEROS-ADAPTATION.md](HYPEROS-ADAPTATION.md)。
 
 ## 工作原理
 
@@ -103,6 +116,8 @@ ColorOS 宿主（时钟 / 日历 / 智慧服务 / 无线设置 / 设备空间）
 # 构建 Release APK 与 Lint 检查
 ./gradlew assembleRelease :app:lintRelease
 ```
+
+签名配置（`keystore.properties` 或环境变量）与 CI 说明见 [BUILDING.md](BUILDING.md)。
 
 ## 鸣谢
 

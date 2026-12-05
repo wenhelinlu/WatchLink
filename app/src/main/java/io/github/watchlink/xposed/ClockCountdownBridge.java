@@ -219,7 +219,7 @@ final class ClockCountdownBridge extends BroadcastReceiver {
     }
 
     @Override public void onReceive(Context context, Intent intent) {
-        if (closed || !enabled || intent == null || !TargetProfile.CLOCK.packageName.equals(intent.getPackage())
+        if (closed || !enabled || intent == null || !TargetProfile.CLOCK.ownsPackage(intent.getPackage())
                 || intent.getComponent() != null || (intent.getFlags() & Intent.FLAG_RECEIVER_REGISTERED_ONLY) == 0
                 || !SenderVerifier.verifyReminderSender(app, TargetProfile.HEALTH, getSentFromUid(), getSentFromPackage())) return;
         Ring ring = dispatched;

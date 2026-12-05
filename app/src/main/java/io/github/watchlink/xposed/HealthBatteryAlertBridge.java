@@ -22,6 +22,7 @@ import android.provider.Settings;
 import androidx.annotation.RequiresApi;
 import io.github.watchlink.BuildConfig;
 import io.github.watchlink.alarm.probe.ProbeLog;
+import io.github.watchlink.alarm.probe.RomFamily;
 import io.github.watchlink.alarm.probe.TargetProfile;
 import io.github.watchlink.notify.BatteryAlertPolicy;
 import java.lang.reflect.Method;
@@ -77,6 +78,7 @@ final class HealthBatteryAlertBridge {
 
     private final Context app;
     private final HostSettings settings;
+    private final RomFamily rom = RomFamily.current();
     private final ScheduledExecutorService worker;
     private final Predicate<Intent> watchNotificationDispatcher;
     private final BooleanSupplier watchConnectedSupplier;
@@ -253,12 +255,13 @@ final class HealthBatteryAlertBridge {
         boolean overheat = health == BatteryManager.BATTERY_HEALTH_OVERHEAT;
 
         ContentResolver cr = app.getContentResolver();
-        boolean bypassCharging = readSystemInt(cr, SYS_BYPASS_CHARGE_STATE, 0) > 0;
-        boolean smartChargeProtecting = readSystemInt(cr, SYS_SMART_CHARGE_STATUS, 0) > 0;
-        boolean regularLimitEnabled = readSystemInt(cr, SYS_REGULAR_LIMIT_SWITCH, 0) > 0;
-        int regularLimitLevel = readSystemInt(cr, SYS_REGULAR_LIMIT_LEVEL, -1);
-        boolean regularLimitActive = readSystemInt(cr, SYS_REGULAR_LIMIT_STATUS, 0) > 0;
-        boolean chargeProtectionActive = readSystemInt(cr, SYS_CHARGE_PROTECTION_STATE, 0) > 0;
+        boolean hyperOs = rom == RomFamily.HYPEROS;
+        boolean bypassCharging = !hyperOs && readSystemInt(cr, SYS_BYPASS_CHARGE_STATE, 0) > 0;
+        boolean smartChargeProtecting = !hyperOs && readSystemInt(cr, SYS_SMART_CHARGE_STATUS, 0) > 0;
+        boolean regularLimitEnabled = !hyperOs && readSystemInt(cr, SYS_REGULAR_LIMIT_SWITCH, 0) > 0;
+        int regularLimitLevel = hyperOs ? -1 : readSystemInt(cr, SYS_REGULAR_LIMIT_LEVEL, -1);
+        boolean regularLimitActive = !hyperOs && readSystemInt(cr, SYS_REGULAR_LIMIT_STATUS, 0) > 0;
+        boolean chargeProtectionActive = !hyperOs && readSystemInt(cr, SYS_CHARGE_PROTECTION_STATE, 0) > 0;
 
         long now = SystemClock.elapsedRealtime();
         BatteryAlertPolicy.PhoneSample sample = new BatteryAlertPolicy.PhoneSample(

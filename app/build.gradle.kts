@@ -14,7 +14,12 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "io.github.maimaiguanfan.watchlink"
+        // Java package stays io.github.watchlink (namespace) so source, R class and tests are
+        // unaffected. Only the installed identity changes, which is what lets this fork coexist
+        // with the original WatchLink: a different applicationId means a different app, different
+        // RemotePreferences group, different CONTROL_RINGING permission and an independent LSPosed
+        // scope binding.
+        applicationId = "io.github.wenhelinlu.hyperwatchlink"
         minSdk = 26
         targetSdk = 37
         versionCode = 169
@@ -33,14 +38,41 @@ android {
         compose = true
     }
 
+    signingConfigs {
+        create("release") {
+            // Credentials come from the environment (CI secrets) or a local keystore.properties
+            // that is never committed. No secret is hardcoded here, so a fork can be built by
+            // anyone; a signed release only needs the four values below to be present.
+            val props = Properties().apply {
+                val local = rootProject.file("keystore.properties")
+                if (local.isFile) local.inputStream().use { load(it) }
+            }
+            fun value(key: String, env: String): String? =
+                props.getProperty(key) ?: System.getenv(env)?.takeIf { it.isNotBlank() }
+
+            val storePath = value("storeFile", "WATCHLINK_STORE_FILE")
+            if (storePath != null) {
+                storeFile = rootProject.file(storePath).let { if (it.isFile) it else file(storePath) }
+                storePassword = value("storePassword", "WATCHLINK_STORE_PASSWORD")
+                keyAlias = value("keyAlias", "WATCHLINK_KEY_ALIAS")
+                keyPassword = value("keyPassword", "WATCHLINK_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
         }
         release {
-            // Sign local releases with the existing signing key when requested.
-            if (providers.gradleProperty("watchlinkUseExistingSigner").orNull == "true") {
-                signingConfig = signingConfigs.getByName("debug")
+            // Use the real signer when it resolved; otherwise fall back to the legacy debug-key
+            // option so local builds keep working.
+            val releaseSigner = signingConfigs.getByName("release")
+            signingConfig = when {
+                releaseSigner.storeFile != null -> releaseSigner
+                providers.gradleProperty("watchlinkUseExistingSigner").orNull == "true" ->
+                    signingConfigs.getByName("debug")
+                else -> null
             }
             isMinifyEnabled = true
             proguardFiles(

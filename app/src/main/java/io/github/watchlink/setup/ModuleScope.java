@@ -26,13 +26,30 @@ import java.util.function.Consumer;
 
 /** Owner UI only. Manages LSPosed API 102 scope, running-target inspection, hot reload, and RemotePreferences. */
 public final class ModuleScope {
-    public static final List<String> REQUIRED_PACKAGES = List.of(
-            TargetProfile.CLOCK.packageName, TargetProfile.HEALTH.packageName);
-    public static final List<String> OPTIONAL_PACKAGES = List.of(
-            TargetProfile.CALENDAR.packageName,
-            TargetProfile.WIRELESS_SETTINGS.packageName,
-            TargetProfile.UMS.packageName,
-            TargetProfile.MY_DEVICES.packageName);
+    public static final List<String> REQUIRED_PACKAGES = requiredPackages();
+    public static final List<String> OPTIONAL_PACKAGES = optionalPackages();
+
+    /**
+     * Only hosts that exist on the current ROM are required. Huawei Health is always required —
+     * it is the watch transport — and each ROM contributes its own clock package.
+     */
+    private static List<String> requiredPackages() {
+        List<String> required = new ArrayList<>();
+        required.add(TargetProfile.CLOCK.packageName);
+        required.add(TargetProfile.HEALTH.packageName);
+        return List.copyOf(required);
+    }
+
+    /** Optional hosts, filtered to the ones the current ROM actually ships. */
+    private static List<String> optionalPackages() {
+        List<String> optional = new ArrayList<>();
+        for (TargetProfile profile : new TargetProfile[]{
+                TargetProfile.CALENDAR, TargetProfile.WIRELESS_SETTINGS,
+                TargetProfile.UMS, TargetProfile.MY_DEVICES}) {
+            if (profile.supported()) optional.add(profile.packageName);
+        }
+        return List.copyOf(optional);
+    }
 
     public record TargetRuntime(String state, long loadedVersionCode) {
         public static final TargetRuntime UNSUPPORTED = new TargetRuntime("UNSUPPORTED", 0);
@@ -675,25 +692,29 @@ public final class ModuleScope {
 
     /** Prompts LSPosed for the optional ColorOS Calendar scope declared in scope.list. */
     public static void requestCalendar(Context owner) {
-        requestPackages(owner, List.of(TargetProfile.CALENDAR.packageName));
+        requestTarget(owner, TargetProfile.CALENDAR);
     }
 
-    /** Prompts LSPosed for the optional ColorOS WirelessSettings scope for Route 1B Wi-Fi auto-sync. */
+    /** Prompts LSPosed for the optional Wi-Fi settings scope for Route 1B Wi-Fi auto-sync. */
     public static void requestWirelessSettings(Context owner) {
-        requestPackages(owner, List.of(TargetProfile.WIRELESS_SETTINGS.packageName));
+        requestTarget(owner, TargetProfile.WIRELESS_SETTINGS);
     }
 
     /** Prompts LSPosed for the optional ColorOS Pantanal UMS scope for Fluid Cloud live-window sync. */
     public static void requestUms(Context owner) {
-        requestPackages(owner, List.of(TargetProfile.UMS.packageName));
+        requestTarget(owner, TargetProfile.UMS);
     }
 
     /** Prompts LSPosed for the optional ColorOS MyDevices scope for native watch device-space card. */
     public static void requestMyDevices(Context owner) {
-        requestPackages(owner, List.of(TargetProfile.MY_DEVICES.packageName));
+        requestTarget(owner, TargetProfile.MY_DEVICES);
     }
 
     public static void requestTarget(Context owner, TargetProfile target) {
+        if (target == null || !target.supported()) {
+            publish();
+            return;
+        }
         requestPackages(owner, List.of(target.packageName));
     }
 

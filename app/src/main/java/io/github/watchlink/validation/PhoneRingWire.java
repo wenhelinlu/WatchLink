@@ -37,5 +37,17 @@ public final class PhoneRingWire {
         return DeviceToken.of("clock-ring/v1/" + normalized + "/" + parent + "/" + schedule + "/" + time + "/" + snoozes);
     }
 
+    /**
+     * Occurrence identity for clock hosts that expose no native UUID (Xiaomi's Clock keys its alarm
+     * model by integer {@code _id} only). Still a 64-hex {@link DeviceToken}, so every downstream
+     * consumer — delivery ledger, watch action binding, diagnostics — is unchanged.
+     */
+    public static String occurrenceFor(String romTag, long parent, long schedule, long time, int snoozes)
+            throws Exception {
+        if (romTag == null || romTag.isEmpty() || parent <= 0 || schedule <= 0 || time <= 0 || snoozes < 0)
+            throw new IllegalArgumentException("PHONE_OCCURRENCE_ID");
+        return DeviceToken.of("clock-ring/" + romTag + "/" + parent + "/" + schedule + "/" + time + "/" + snoozes);
+    }
+
     private PhoneRingWire() {}
 }

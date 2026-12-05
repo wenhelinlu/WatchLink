@@ -39,11 +39,29 @@ final class ClockDailyAlarms extends BroadcastReceiver {
     private final boolean localClockControl;
     private final String symbolSource;
     private final Executor worker;
-    private final ClockLiveActions clock;
+    private final ClockDeliveryTarget clock;
     private final SharedPreferences ledger;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final BroadcastReceiver controlReceiver;
     private volatile Active active;
+
+    /**
+     * The five things the delivery pipeline needs from a clock adapter. Both the ColorOS
+     * ({@link ClockLiveActions}) and HyperOS ({@link HyperOsClockBridge}) adapters implement it so
+     * the ledger, retry, close and diagnostics paths are shared verbatim.
+     */
+    interface ClockDeliveryTarget {
+        /** In-memory gate: this event belongs to the ring this adapter is holding. */
+        boolean boundCurrent(PhoneRingWire.Event event);
+        /** Display label of the parent alarm, or null when unknown. */
+        String displayTitle(PhoneRingWire.Event event);
+        /** Live re-verification against the host before a watch action is executed. */
+        boolean verifiedCurrent(PhoneRingWire.Event event) throws Exception;
+        /** Executes a watch-originated DISMISS/SNOOZE for the verified current occurrence. */
+        void watchAction(Context app, Command command);
+        /** False when this adapter declined to install; delivery still runs, actions do not. */
+        boolean actionsResolved();
+    }
 
     private static final class Active {
         final PhoneRingWire.Event ring;
@@ -72,7 +90,7 @@ final class ClockDailyAlarms extends BroadcastReceiver {
     }
 
     ClockDailyAlarms(Context app, int ownerUid, HostSettings settings, boolean localClockControl,
-                     String symbolSource, Executor worker, ClockLiveActions clock) {
+                     String symbolSource, Executor worker, ClockDeliveryTarget clock) {
         this.app = app;
         this.settings = settings;
         this.localClockControl = localClockControl;
@@ -137,8 +155,8 @@ final class ClockDailyAlarms extends BroadcastReceiver {
     }
 
     @Override public void onReceive(Context context, Intent intent) {
-        if (intent == null || !TargetProfile.CLOCK.packageName.equals(intent.getPackage())
-                || !TargetProfile.HEALTH.packageName.equals(getSentFromPackage())) return;
+        if (intent == null || !TargetProfile.CLOCK.ownsPackage(intent.getPackage())
+                || !TargetProfile.HEALTH.ownsPackage(getSentFromPackage())) return;
         int uid = getSentFromUid();
         enqueue(() -> {
             if (!SenderVerifier.verifyReminderSender(app, TargetProfile.HEALTH, uid, TargetProfile.HEALTH.packageName)) return;
@@ -269,7 +287,8 @@ final class ClockDailyAlarms extends BroadcastReceiver {
                 .putExtra("title", session.title)
                 .putExtra("snoozeMinutes", session.minutes)
                 .putExtra("openIdentifier", session.openIdentifier()));
-        ProbeLog.info("DAILY_CLOCK_OPEN_SENT");
+        // Mirrors the native attribute that decides strong-reminder vs plain notification.
+        ProbeLog.info("DAILY_CLOCK_OPEN_SENT snooze_delay=" + session.minutes);
     }
 
     private void endHealth(String run, int id, boolean closeWatch) {
