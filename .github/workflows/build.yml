@@ -30,12 +30,12 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           persist-credentials: false
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -45,7 +45,7 @@ jobs:
       # `sdkmanager tools`, and the legacy `tools` package no longer exists in the SDK
       # repository, so that action fails before any of our steps run.
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       # The build pins compileSdk 37 / build-tools 36. Accept licenses first: sdkmanager
       # prompts otherwise and this job is non-interactive.
@@ -110,14 +110,14 @@ jobs:
 
       - name: Upload test report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: test-results
           path: app/build/reports/tests/
           if-no-files-found: ignore
 
       - name: Upload debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: HyperWatchLink-debug
           path: app/build/outputs/apk/debug/*.apk
@@ -137,19 +137,19 @@ jobs:
       contents: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           persist-credentials: false
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
 
       # Same reasoning as the build job: no setup-android, use the runner's SDK directly.
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Install SDK platform and build tools
         shell: bash --noprofile --norc {0}
@@ -264,7 +264,7 @@ jobs:
           cat dist/SHA256SUMS
 
       - name: Upload staged assets
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: HyperWatchLink-release-assets
           path: dist/

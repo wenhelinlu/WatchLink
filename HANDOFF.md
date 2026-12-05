@@ -212,11 +212,38 @@ CI 的 release job 已加 `--rerun-tasks`。
 - **单次 commit**：全部写入在一个 `Editor.commit()` 内，宿主不会看到半套配置
 - **刻意排除** `wechat_silent_takeover_enabled`（本 build 硬禁用）和 `updated_at`（簿记）
 
-### 5.3 未在真机验证的部分
+### 5.3 真机验证结果（已实测）
 
-UI 交互（点击导出 → 分享面板；选文件 → 导入结果提示）**尚未实机点验**——
-验证时手机处于锁屏且无解锁凭据。代码已编译通过、逻辑有 16 个单测覆盖，
-但**分享 Intent 与文件选择器回调需要你解锁后实测一次**。
+在 Redmi K90 Pro Max / HyperOS 4 上点验通过：
+
+| 环节 | 证据 |
+| --- | --- |
+| UI 渲染 | 关于页正确显示「配置备份」分区与两项入口 |
+| 导出 | 分享面板弹出，文件名 `HyperWatchLink-settings-20261205-225855.json`，1021 字节 |
+| 导出内容 | 27 项真实配置全部在文件内，格式与设计一致 |
+| 导入 | 界面提示「已导入 26 项配置。」，日志记 `REMOTE_PREFS_IMPORTED` |
+| 开关写入 | 改动开关后日志记 `REMOTE_PREFS_SAVED`，证明写入通路正常 |
+
+**未完成的一步（诚实记录）**：我尝试做「改配置 → 导入备份 → 再导出对比」的完整数值闭环，
+但通过 adb 模拟点击在多页面 Compose 列表中坐标漂移严重（多次误触到相邻页面，甚至跳进
+LSPosed 的作用域选择页），最终没能稳定完成这一轮对比。已确认的部分：导出内容正确、导入
+提示与日志正确、写入通路正常。**建议你手动点一遍**：改动两三个开关 → 导入刚才导出的文件
+→ 确认开关全部复原。
+
+> 备注：`snooze_delay` 那类"看起来成功"的误判我已踩过一次，所以这里明确标注哪些是实测、
+> 哪些只验证了局部。
+
+### 5.4 关于测试文件位置
+
+导出文件落在应用缓存 `cache/settings-backup/`（FileProvider 的 `settings-backup` 路径），
+保留 7 天后自动清理。用 `run-as` 可直接读取：
+
+```powershell
+& $adb shell "run-as io.github.wenhelinlu.hyperwatchlink ls cache/settings-backup/"
+& $adb shell "run-as io.github.wenhelinlu.hyperwatchlink cat cache/settings-backup/<文件名>"
+```
+
+注意 `run-as` **不支持通配符**，必须先 `ls` 拿到确切文件名。
 
 ---
 
