@@ -25,6 +25,15 @@ public final class DiagnosticEventsTest {
         }
     }
 
+    @Test public void settingsBackupEventsAreExportable() {
+        // These were silently dropped because they were never added to the allowlist, so a failed
+        // export or import left no trace in the shared report.
+        for (String event : new String[]{
+                "SETTINGS_BACKUP_EXPORTED", "SETTINGS_BACKUP_IMPORTED", "REMOTE_PREFS_IMPORTED"}) {
+            assertEquals(event, DiagnosticEvents.event(event));
+        }
+    }
+
     @Test public void hyperOsClockFieldsAreExportableAndCarryNoAlarmContent() {
         assertEquals("REMINDER_INSTALL_BEGIN source=CLOCK rom=HYPEROS ready_context=false",
                 DiagnosticEvents.event("REMINDER_INSTALL_BEGIN source=CLOCK rom=HYPEROS ready_context=false"));

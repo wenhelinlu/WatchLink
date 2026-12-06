@@ -1648,7 +1648,7 @@ internal object WatchLinkController {
     }
 
     /**
-     * Writes every known setting to a cache file and returns a share intent for it.
+     * Writes every known setting straight into the Downloads folder and reports where it landed.
      * Runs on IO because both the RemotePreferences read and the file write are blocking.
      */
     fun exportSettings(activity: Activity) {
@@ -1656,25 +1656,26 @@ internal object WatchLinkController {
         ui = ui.copy(backupBusy = true, message = null)
         scope.launch {
             try {
-                val share = withContext(Dispatchers.IO) {
+                val saved = withContext(Dispatchers.IO) {
                     val values = suspendCancellableCoroutine<Map<String, Any>> { continuation ->
                         ModuleScope.readAllSettings(appContext) { all ->
                             if (continuation.isActive) continuation.resume(all)
                         }
                     }
                     if (values.isEmpty()) return@withContext null
-                    val file = SettingsBackupStore.write(appContext, values)
-                    settingsShareIntent(file)
+                    SettingsBackupStore.write(appContext, values)
                 }
-                if (share == null) {
-                    ui = ui.copy(message = "未能读取当前配置，请确认 LSPosed 已连接后再试。")
-                } else if (!activity.isFinishing && !activity.isDestroyed) {
-                    open(activity, share)
-                }
+                ui = ui.copy(
+                    message = if (saved == null) {
+                        "未能读取当前配置，请确认 LSPosed 已连接后再试。"
+                    } else {
+                        "已保存到 ${saved.displayPath()}"
+                    },
+                )
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                ui = ui.copy(message = "导出配置失败，请重试。")
+            } catch (e: Exception) {
+                ui = ui.copy(message = "导出配置失败：${e.message ?: "请重试"}")
             } finally {
                 ui = ui.copy(backupBusy = false)
             }
@@ -1738,18 +1739,6 @@ internal object WatchLinkController {
                 ui = ui.copy(backupBusy = false)
             }
         }
-    }
-
-    private fun settingsShareIntent(file: java.io.File): Intent {
-        val uri = androidx.core.content.FileProvider.getUriForFile(
-            appContext, BuildConfig.APPLICATION_ID + ".diagnostics.files", file,
-        )
-        val send = Intent(Intent.ACTION_SEND)
-            .setType("application/json")
-            .putExtra(Intent.EXTRA_STREAM, uri)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        send.clipData = android.content.ClipData.newRawUri("HyperWatchLink 配置备份", uri)
-        return Intent.createChooser(send, "导出配置备份")
     }
 
     fun openReleasePage(activity: Activity) {

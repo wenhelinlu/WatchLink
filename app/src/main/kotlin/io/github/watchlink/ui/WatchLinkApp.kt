@@ -2286,8 +2286,8 @@ private fun LazyListScope.aboutPage(
         Card(Modifier.fillMaxWidth()) {
             BasicComponent(
                 title = "导出配置",
-                summary = if (state.backupBusy) "正在处理…"
-                else "将全部开关与阈值保存为 JSON 文件，可分享或留档",
+                summary = if (state.backupBusy) "正在保存…"
+                else "将全部开关与阈值保存到「下载/HyperWatchLink」目录，无需分享即可留档",
                 enabled = !state.backupBusy,
                 onClick = if (state.backupBusy) null else onExportSettings,
             )

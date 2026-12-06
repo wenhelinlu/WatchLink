@@ -137,6 +137,16 @@ public class SettingsBackupTest {
                 result.values().get(WatchLinkPrefs.KEY_SLEEP_STOP_VIDEO_CUSTOM_PKGS));
     }
 
+    @Test public void emptyOrUnrecognisedInputsAreNeverTreatedAsExportable() {
+        // A backup that restores nothing looks successful and is worse than a clear refusal.
+        assertFalse(SettingsBackup.hasExportableValue(null));
+        assertFalse(SettingsBackup.hasExportableValue(Map.of()));
+        assertFalse(SettingsBackup.hasExportableValue(Map.of("unknown_key", true)));
+        assertFalse("bookkeeping alone is not a configuration",
+                SettingsBackup.hasExportableValue(Map.of(WatchLinkPrefs.KEY_UPDATED_AT, 1L)));
+        assertTrue(SettingsBackup.hasExportableValue(Map.of(WatchLinkPrefs.KEY_ENABLED, false)));
+    }
+
     @Test public void everyKnownKeyHasADeclaredTypeSoNoneIsSilentlyUnimportable() {
         // Guards against a key being added to KNOWN_KEYS without a type: such a key would decode as
         // Boolean and then be dropped on import, silently losing the user's setting.

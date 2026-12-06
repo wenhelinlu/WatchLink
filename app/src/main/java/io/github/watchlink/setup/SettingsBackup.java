@@ -156,6 +156,17 @@ public final class SettingsBackup {
         return KNOWN_KEYS;
     }
 
+    /** True when {@code source} holds at least one key this build would actually export. */
+    public static boolean hasExportableValue(Map<String, ?> source) {
+        if (source == null) return false;
+        for (String key : KNOWN_KEYS) {
+            if (key.equals(WatchLinkPrefs.KEY_UPDATED_AT)) continue;
+            Object value = source.get(key);
+            if (value instanceof Boolean || value instanceof Integer || value instanceof String) return true;
+        }
+        return false;
+    }
+
     private static final Set<String> KNOWN_KEYS = buildKnownKeys();
 
     private static Set<String> buildKnownKeys() {

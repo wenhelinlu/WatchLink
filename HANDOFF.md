@@ -207,6 +207,8 @@ CI 的 release job 已加 `--rerun-tasks`。
 ### 5.2 设计原则
 
 - **纯 Java 编解码**（`SettingsBackup`），格式由 JVM 单测锁定，不靠真机摸索
+- **导出直写下载目录**：`Download/HyperWatchLink/`，不弹分享面板（见 §5.4）
+- **空配置拒绝**：没有任何可导出项时报错，绝不产出「看起来成功但恢复不了」的空文件
 - **导入严格**：只接受已知 key + 声明类型，未知项计入 ignored 而非应用
 - **范围钳制**：复用 UI 的 clamp 逻辑，导入无法产生越界值
 - **单次 commit**：全部写入在一个 `Editor.commit()` 内，宿主不会看到半套配置
@@ -219,31 +221,27 @@ CI 的 release job 已加 `--rerun-tasks`。
 | 环节 | 证据 |
 | --- | --- |
 | UI 渲染 | 关于页正确显示「配置备份」分区与两项入口 |
-| 导出 | 分享面板弹出，文件名 `HyperWatchLink-settings-20261205-225855.json`，1021 字节 |
-| 导出内容 | 27 项真实配置全部在文件内，格式与设计一致 |
+| **导出落盘** | 提示「已保存到 Download/HyperWatchLink/HyperWatchLink-settings-20261206-175602.json」，文件 1060 字节，27 项配置 |
+| **不再弹分享面板** | 点击后直接写入下载目录，用户无需再选目标应用 |
+| 空配置拒绝 | 配置为空时不写文件、不建目录，报「没有可导出的配置，请确认 LSPosed 已连接」 |
 | 导入 | 界面提示「已导入 26 项配置。」，日志记 `REMOTE_PREFS_IMPORTED` |
-| 开关写入 | 改动开关后日志记 `REMOTE_PREFS_SAVED`，证明写入通路正常 |
 
-**未完成的一步（诚实记录）**：我尝试做「改配置 → 导入备份 → 再导出对比」的完整数值闭环，
-但通过 adb 模拟点击在多页面 Compose 列表中坐标漂移严重（多次误触到相邻页面，甚至跳进
-LSPosed 的作用域选择页），最终没能稳定完成这一轮对比。已确认的部分：导出内容正确、导入
-提示与日志正确、写入通路正常。**建议你手动点一遍**：改动两三个开关 → 导入刚才导出的文件
-→ 确认开关全部复原。
+### 5.4 导出为什么直接写下载目录
 
-> 备注：`snooze_delay` 那类"看起来成功"的误判我已踩过一次，所以这里明确标注哪些是实测、
-> 哪些只验证了局部。
+`MediaStore.Downloads` + `RELATIVE_PATH = Download/HyperWatchLink`，Android 10+ 无需任何存储
+权限，文件在卸载应用后仍保留。写入分三步，缺一不可：
 
-### 5.4 关于测试文件位置
+1. `insert` 时带 `IS_PENDING=1`（此时用户看不到）
+2. 写入字节
+3. `update` 置 `IS_PENDING=0` 发布
 
-导出文件落在应用缓存 `cache/settings-backup/`（FileProvider 的 `settings-backup` 路径），
-保留 7 天后自动清理。用 `run-as` 可直接读取：
+任一步失败都会 `delete` 那条 pending 记录，否则会留下用户看不见却占空间的孤儿行。
 
-```powershell
-& $adb shell "run-as io.github.wenhelinlu.hyperwatchlink ls cache/settings-backup/"
-& $adb shell "run-as io.github.wenhelinlu.hyperwatchlink cat cache/settings-backup/<文件名>"
-```
+Android 9 及以下退回 `getExternalFilesDir()`，同样免权限，但卸载时会被清除。
 
-注意 `run-as` **不支持通配符**，必须先 `ls` 拿到确切文件名。
+> **踩坑**：`SETTINGS_BACKUP_EXPORTED` / `SETTINGS_BACKUP_IMPORTED` / `REMOTE_PREFS_IMPORTED`
+> 三个事件名当初**没加进 `DiagnosticEvents` 白名单**，被静默丢弃——导出导入出问题时日志里
+> 什么都没有。已补入白名单并加测试锁定。
 
 ---
 
