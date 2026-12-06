@@ -17,7 +17,7 @@
 | applicationId | `io.github.maimaiguanfan.watchlink` → **`io.github.wenhelinlu.hyperwatchlink`** |
 | Java 包名 namespace | `io.github.watchlink`（**未改**，只改 applicationId） |
 | 应用显示名 | HyperWatchLink |
-| 当前版本 | `0.77.0` / versionCode `170` |
+| 当前版本 | `0.78.0` / versionCode `171` |
 | 签名 | `release.jks`（别名 `nerdcontrol`），SHA-256 `dfb9422f...39333b47` |
 | 密钥位置 | `D:\Work\AndroidStudioProjects\NerdControl-release\`（**仓库外，需备份**） |
 
@@ -263,12 +263,15 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 $pid = (& $adb shell pidof com.android.deskclock) -join ''
 & $adb logcat -d --pid=$pid                          # 按时钟进程过滤
 
-# 发版
-git tag v0.77.0 && git push origin v0.77.0
+# 发版（先改 app/build.gradle.kts 的 versionCode/versionName）
+git tag v0.78.0 && git push origin v0.78.0
 ```
 
-**注意**：`--tests` 必须放在任务名之后（`:app:testDebugUnitTest --tests "..."`），
-不能放 `:app:test` 后。
+**注意**：
+
+- `--tests` 必须放在任务名之后（`:app:testDebugUnitTest --tests "..."`），不能放 `:app:test` 后。
+- **改版本号后必须 `clean` 再构建**，否则增量缓存会产出旧版本号的 APK。本地核对：
+  `aapt2 dump badging app/build/outputs/apk/release/app-release.apk | grep '^package:'`
 
 ---
 
