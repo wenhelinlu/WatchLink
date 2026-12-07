@@ -2,4 +2,8 @@
 <resources>
     <string name="app_name">HyperWatchLink</string>
     <string name="module_description">HyperOS / ColorOS 与华为手表联动模块，支持提醒与实况窗同步、智能通知管理、入睡联动、双向电量提醒、设备空间卡片、Wi-Fi 同步及运动健康后台净化</string>
+    <string name="widget_description">显示华为手表电量，点按刷新</string>
+    <string name="widget_charging">充电中</string>
+    <string name="widget_label">手表电量</string>
+    <string name="widget_watch_icon">手表</string>
 </resources>

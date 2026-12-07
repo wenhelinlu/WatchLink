@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  minUpdatePeriodMillis is 0 on purpose: the widget never polls. It repaints when the user taps it
+  (ACTION_REFRESH) and when the app itself observes a fresh reading, which keeps WatchLink's
+  zero-background-process design intact.
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp"
+    android:minHeight="70dp"
+    android:targetCellWidth="2"
+    android:targetCellHeight="1"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen"
+    android:initialLayout="@layout/widget_watch_battery"
+    android:previewLayout="@layout/widget_watch_battery"
+    android:description="@string/widget_description" />

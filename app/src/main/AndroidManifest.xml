@@ -64,5 +64,20 @@
             android:name=".SubPageActivity"
             android:exported="false" />
 
+        <!-- Home-screen battery widget. Exported because the launcher hosts the provider; it only
+             repaints from a cached snapshot and never exposes watch data to other apps. -->
+        <receiver
+            android:name=".widget.WatchBatteryWidget"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="io.github.watchlink.widget.REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/watch_battery_widget_info" />
+        </receiver>
+
     </application>
 </manifest>

@@ -25,6 +25,12 @@ public final class DiagnosticEventsTest {
         }
     }
 
+    @Test public void widgetEventsAreExportable() {
+        for (String event : new String[]{"WIDGET_BATTERY_REFRESHED", "WIDGET_BATTERY_UNREACHABLE"}) {
+            assertEquals(event, DiagnosticEvents.event(event));
+        }
+    }
+
     @Test public void settingsBackupEventsAreExportable() {
         // These were silently dropped because they were never added to the allowlist, so a failed
         // export or import left no trace in the shared report.

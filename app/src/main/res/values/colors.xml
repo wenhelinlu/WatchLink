@@ -1,6 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Widget palette is intentionally theme-neutral rather than following uiMode.
+
+  RemoteViews is inflated by the launcher, so `-night` qualifiers resolve against the host's
+  configuration — on HyperOS the launcher stays in light mode even with a dark wallpaper. The
+  surface is therefore a light, low-alpha wash with near-black text, matching the neighbouring
+  system widgets and keeping the percentage high-contrast over any wallpaper.
+
+  Note: the system's own widgets use a private launcher blur that RemoteViews cannot request, so
+  this card reads slightly flatter by comparison. A brighter top stop narrows that gap.
+-->
 <resources>
     <color name="surface_page">#F5F5F5</color>
     <color name="text_primary">#191919</color>
     <color name="text_secondary">#737373</color>
     <color name="brand">#1E56EB</color>
+
+    <!-- Light translucent wash with strong text contrast. -->
+    <color name="widget_surface_top">#A6FFFFFF</color>
+    <color name="widget_surface_bottom">#66FFFFFF</color>
+    <color name="widget_stroke">#66FFFFFF</color>
+    <color name="widget_text_primary">#FF0B1215</color>
+    <color name="widget_text_secondary">#B30B1215</color>
+    <color name="widget_accent">#1E56EB</color>
+    <color name="widget_track">#24101A1C</color>
 </resources>

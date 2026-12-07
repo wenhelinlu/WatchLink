@@ -36,6 +36,8 @@ import io.github.watchlink.update.ReleaseUpdateModel
 import io.github.watchlink.wifi.RootWifiConfigReader
 import io.github.watchlink.wifi.WifiNetworkRecord
 import io.github.watchlink.wifi.WifiSyncWire
+import io.github.watchlink.widget.WatchBatteryWidget
+import io.github.watchlink.widget.WatchStatusCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -169,6 +171,12 @@ internal object WatchLinkController {
     private suspend fun healthCommand(action: String): HealthHostControl.Reply =
         suspendCancellableCoroutine { continuation ->
             HealthHostControl.send(appContext, action) { reply ->
+                // Any successful reply carries a watch snapshot; feed it to the widget cache so the
+                // home-screen widget is current without needing its own background work.
+                if (reply.reachable() && reply.watchConnected()) {
+                    WatchStatusCache.store(appContext, reply)
+                    WatchBatteryWidget.requestUpdate(appContext)
+                }
                 if (continuation.isActive) continuation.resume(reply)
             }
         }

@@ -1,6 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The widget surface deliberately does not switch with night mode; see values/colors.xml for why.
+  Mirrored here so the same neutral look is used in either configuration.
+-->
 <resources>
     <color name="surface_page">#101010</color>
     <color name="text_primary">#F2F2F2</color>
     <color name="text_secondary">#ADADAD</color>
     <color name="brand">#7DAAFF</color>
+
+    <color name="widget_surface_top">#A6FFFFFF</color>
+    <color name="widget_surface_bottom">#66FFFFFF</color>
+    <color name="widget_stroke">#66FFFFFF</color>
+    <color name="widget_text_primary">#FF0B1215</color>
+    <color name="widget_text_secondary">#B30B1215</color>
+    <color name="widget_accent">#1E56EB</color>
+    <color name="widget_track">#24101A1C</color>
 </resources>
