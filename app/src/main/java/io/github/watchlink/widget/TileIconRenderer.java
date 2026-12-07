@@ -33,23 +33,26 @@ public final class TileIconRenderer {
     /** Above this many digits the font shrinks so three-digit values still fit. */
     private static final int WIDE_AT = 3;
 
-    /** Fraction of the bitmap height used by two digits; near the edge without touching it. */
-    private static final float TEXT_FRACTION_NARROW = 0.78f;
-
-    /** Three digits are wider, so they need a smaller share of the height to fit the width. */
-    private static final float TEXT_FRACTION_WIDE = 0.58f;
-
     /**
-     * Ring radius as a fraction of the icon edge.
-     *
-     * <p>0.46 leaves a small margin from the icon bounds: the host draws the tile inside a circular
-     * mask, so a ring that touched the corners would be clipped into a broken arc. Raising this
-     * value enlarges the watch outline; the digits are shrunk to stay inside it via
-     * {@link #fitInsideRing}.</p>
+     * Starting font size as a fraction of the icon edge, before {@link #fitInsideIcon} settles the
+     * final value. An over-estimate is harmless — the solver shrinks it — but it must not be so
+     * small that the solver never has to act.
      */
-    static final float RING_RADIUS_FRACTION = 0.50f;
+    private static final float TEXT_FRACTION_NARROW = 1.1f;
+
+    /** Three digits are wider, so they start smaller; the solver still has the final say. */
+    private static final float TEXT_FRACTION_WIDE = 0.85f;
 
     private TileIconRenderer() {}
+
+    /** Corner glyph radius as a fraction of the icon edge; small enough to leave the digits room. */
+    private static final float CORNER_MARK_RADIUS = 0.115f;
+
+    /** Inset of the corner glyph's centre from the icon edge, as a fraction. */
+    private static final float CORNER_MARK_INSET = 0.135f;
+
+    /** How far the digits shift left of centre to clear the corner glyph. */
+    private static final float CORNER_MARK_SHIFT = 0.05f;
 
     /**
      * Renders {@code level} centred in a transparent square of {@code sizePx}.
@@ -67,67 +70,100 @@ public final class TileIconRenderer {
         Bitmap bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
 
-        drawWatchRing(canvas, tint, sizePx);
-
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setColor(tint);
         paint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setSubpixelText(true);
+        // Tighten inter-character spacing: the default bold face carries side bearings between
+        // digits that cost usable width, and width is what limits the glyph height here.
+        paint.setLetterSpacing(-0.06f);
 
         String text = levelText(level);
         float fraction = text.length() >= WIDE_AT ? TEXT_FRACTION_WIDE : TEXT_FRACTION_NARROW;
         paint.setTextSize(sizePx * fraction);
-        fitInsideRing(paint, text, sizePx);
+        fitInsideIcon(paint, text, sizePx);
 
-        // Centre on the font's own vertical metrics rather than the baseline, otherwise digits sit
-        // high because ascent/descent are asymmetric.
-        Paint.FontMetrics metrics = paint.getFontMetrics();
-        float baseline = sizePx / 2f - (metrics.ascent + metrics.descent) / 2f;
-        canvas.drawText(text, sizePx / 2f, baseline, paint);
+        // Nudge the digits up-left so the corner glyph does not sit on top of the last character.
+        float textCentreX = sizePx * (0.5f - CORNER_MARK_SHIFT);
+        float textCentreY = sizePx * 0.455f;
+
+        // Centre on the glyphs' actual ink box, not the font box. Digits have no descender, so the
+        // font ascent/descent would push them visibly upward.
+        Rect ink = new Rect();
+        paint.getTextBounds(text, 0, text.length(), ink);
+        float baseline = textCentreY - (ink.top + ink.bottom) / 2f;
+        canvas.drawText(text, textCentreX, baseline, paint);
+        drawCornerWatch(canvas, tint, sizePx);
         return bitmap;
     }
 
     /**
-     * Faint watch outline: a ring plus crown, drawn as a thin stroke behind the digits.
+     * Tiny watch glyph in the bottom-right corner.
      *
-     * <p>Radii are fractions of the icon so the shape scales with {@link #SIZE_DP}. The ring nearly
-     * fills the square, which is what makes it read as a watch face behind the number rather than a
-     * badge stuck beside it.</p>
+     * <p>Drawn as a corner mark rather than a full-size ring: a ring large enough to be recognisable
+     * would either force the digits ~40% smaller or overlap them, and both were tried and rejected
+     * on-device. At this size the glyph only has to hint at context; the number stays full size.</p>
      *
-     * <p>Colour cannot separate ring from digits — the host re-tints the whole icon — so weight
-     * does: a thin low-alpha stroke under bold digits stays discernible after the re-tint.</p>
+     * <p>Solid shapes rather than strokes: a hairline would disappear once the host re-tints the
+     * icon and thickens edges at the smaller compact-tile size.</p>
      */
-    private static void drawWatchRing(Canvas canvas, int tint, int sizePx) {
-        Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
-        stroke.setStyle(Paint.Style.STROKE);
-        stroke.setColor(tint & 0x59FFFFFF);
-        stroke.setStrokeWidth(sizePx * 0.05f);
-        stroke.setStrokeCap(Paint.Cap.ROUND);
+    private static void drawCornerWatch(Canvas canvas, int tint, int sizePx) {
+        float radius = sizePx * CORNER_MARK_RADIUS;
+        float cx = sizePx * (1f - CORNER_MARK_INSET);
+        float cy = sizePx * (1f - CORNER_MARK_INSET);
 
-        float centre = sizePx / 2f;
-        float bodyRadius = sizePx * RING_RADIUS_FRACTION;
-        canvas.drawCircle(centre, centre, bodyRadius, stroke);
+        // Body as a stroked circle rather than a filled disc with a CLEAR hole: PorterDuff.CLEAR
+        // needs a layer and can silently no-op on a hardware-backed tile bitmap.
+        Paint ring = strokePaint(sizePx, tint);
+        ring.setStrokeWidth(sizePx * 0.028f);
+        canvas.drawCircle(cx, cy, radius, ring);
 
-        // Crown on the right, kept inside the icon bounds so the host's circular mask cannot clip it.
-        canvas.drawLine(centre + bodyRadius - sizePx * 0.01f, centre,
-                centre + bodyRadius + sizePx * 0.07f, centre, stroke);
+        // Crown stub on the right and strap tabs above and below: these details are what distinguish
+        // a watch from a plain circle at this size. Both tabs are drawn so the glyph stays symmetric.
+        float stub = radius * 0.45f;
+        canvas.drawLine(cx + radius * 0.95f, cy, cx + radius + stub * 0.7f, cy, ring);
+        float tabHalf = radius * 0.42f;
+        canvas.drawLine(cx - tabHalf, cy - radius - stub * 0.45f,
+                cx + tabHalf, cy - radius - stub * 0.45f, ring);
+        canvas.drawLine(cx - tabHalf, cy + radius + stub * 0.45f,
+                cx + tabHalf, cy + radius + stub * 0.45f, ring);
+    }
+
+    /** Round-capped stroke sized relative to the corner glyph. */
+    private static Paint strokePaint(int sizePx, int tint) {
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setColor(tint);
+        paint.setStrokeWidth(sizePx * 0.028f);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        return paint;
     }
 
     /**
-     * Shrinks the text until its bounding box corners fit inside the ring.
+     * Fits the digits inside the icon by solving for the size directly.
      *
-     * <p>Width alone is not enough: a tall string can fit horizontally while its corners still
-     * cross the stroke, which reads as a rendering bug. The corner test is the diagonal.</p>
+     * <p>An earlier version shrank the text in a loop and stopped when both dimensions fit. That
+     * never converged as intended: {@code getTextBounds} is quantised to integer pixels, so near
+     * the limit the measured width stopped changing while the loop kept shrinking, and the glyphs
+     * ended up ~30% smaller than the space allowed. Solving the ratio in one step avoids the
+     * quantisation entirely.</p>
      */
-    private static void fitInsideRing(Paint paint, String text, int sizePx) {
-        float innerRadius = sizePx * RING_RADIUS_FRACTION - sizePx * 0.05f;
-        for (int attempt = 0; attempt < 12; attempt++) {
-            float halfWidth = paint.measureText(text) / 2f;
-            Paint.FontMetrics metrics = paint.getFontMetrics();
-            float halfHeight = Math.max(Math.abs(metrics.ascent), Math.abs(metrics.descent));
-            if ((float) Math.hypot(halfWidth, halfHeight) <= innerRadius) return;
-            paint.setTextSize(paint.getTextSize() * 0.92f);
+    private static void fitInsideIcon(Paint paint, String text, int sizePx) {
+        // The host scales this bitmap into a circle smaller than its own edge. 0.86 filled the tile
+        // so completely that the digits read as clipped against the mask; 0.72 leaves a margin that
+        // still keeps the number dominant.
+        float maxWidth = sizePx * 0.72f;
+        float maxHeight = sizePx * 0.72f;
+        Rect ink = new Rect();
+        paint.getTextBounds(text, 0, text.length(), ink);
+        float inkWidth = Math.max(1, ink.right - ink.left);
+        float inkHeight = Math.max(1, ink.bottom - ink.top);
+
+        // Scale so whichever dimension is binding lands exactly on its limit.
+        float scale = Math.min(maxWidth / inkWidth, maxHeight / inkHeight);
+        if (scale < 1f) {
+            paint.setTextSize(paint.getTextSize() * scale);
         }
     }
 
