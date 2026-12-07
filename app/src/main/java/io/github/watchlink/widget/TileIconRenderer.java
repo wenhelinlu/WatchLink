@@ -20,11 +20,24 @@ import androidx.annotation.NonNull;
  * state so it can be unit-tested on the JVM by inspecting the produced bitmap.</p>
  */
 public final class TileIconRenderer {
-    /** Icon edge in dp; matches the density the system expects for a QS icon. */
-    static final int SIZE_DP = 24;
+    /**
+     * Icon edge in dp used for the bitmap.
+     *
+     * <p>The system advertises a 24dp icon slot, but HyperOS paints it inside a much larger circle
+     * (roughly 66dp at 480dpi) and upscales whatever we hand it. Rendering at the advertised slot
+     * produced soft, undersized digits. A 3x oversample keeps the glyph crisp through that upscale;
+     * the bitmap is tiny either way (a few dozen KB at most), so the cost is irrelevant.</p>
+     */
+    static final int SIZE_DP = 72;
 
     /** Above this many digits the font shrinks so three-digit values still fit. */
     private static final int WIDE_AT = 3;
+
+    /** Fraction of the bitmap height used by two digits; near the edge without touching it. */
+    private static final float TEXT_FRACTION_NARROW = 0.78f;
+
+    /** Three digits are wider, so they need a smaller share of the height to fit the width. */
+    private static final float TEXT_FRACTION_WIDE = 0.58f;
 
     private TileIconRenderer() {}
 
@@ -44,10 +57,9 @@ public final class TileIconRenderer {
         paint.setSubpixelText(true);
 
         String text = levelText(level);
-        // Three digits are ~30% wider than two, so they need a smaller size to stay inside the icon.
-        float fraction = text.length() >= WIDE_AT ? 0.34f : 0.42f;
+        float fraction = text.length() >= WIDE_AT ? TEXT_FRACTION_WIDE : TEXT_FRACTION_NARROW;
         paint.setTextSize(sizePx * fraction);
-        fitToWidth(paint, text, sizePx * 0.96f);
+        fitToWidth(paint, text, sizePx * 0.98f);
 
         // Centre on the font's own vertical metrics rather than the baseline, otherwise digits sit
         // high because ascent/descent are asymmetric.
