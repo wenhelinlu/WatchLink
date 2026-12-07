@@ -2,6 +2,7 @@ package io.github.watchlink.widget;
 
 import android.content.ComponentName;
 import android.content.Context;
+import android.graphics.Color;
 import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.service.quicksettings.Tile;
@@ -77,9 +78,12 @@ public final class WatchBatteryTileService extends TileService {
         } else {
             label = level + "%";
             if (snapshot.charging()) label = label + " 充电中";
-            // ACTIVE renders with the system's accent colour, which is what a "good" reading should
-            // look like; the low state stays INACTIVE so it visually reads as needing attention.
-            state = WatchBatteryWidget.isLowBattery(level) ? Tile.STATE_INACTIVE : Tile.STATE_ACTIVE;
+            // HyperOS tints the tile icon with the theme accent whenever the state is ACTIVE, and
+            // washes it grey when INACTIVE - so the green/orange grading drawn into the bitmap is
+            // overridden either way. ACTIVE is kept because the accent colour is the legible one;
+            // colour grading remains available on the home-screen widget, where the launcher does
+            // not re-tint the icon.
+            state = Tile.STATE_ACTIVE;
             if (!snapshot.connected()) {
                 label = level + "% 未连接";
                 state = Tile.STATE_INACTIVE;
@@ -89,13 +93,32 @@ public final class WatchBatteryTileService extends TileService {
         tile.setLabel(label);
         tile.setState(state);
         tile.setContentDescription(label);
-        // The icon carries the colour: green above the threshold, orange at or below it.
-        tile.setIcon(Icon.createWithResource(this,
-                level < 0 ? R.drawable.tile_watch_dim : tileIconFor(level)));
+        // HyperOS does not paint the label on the compact tile, so the level is drawn into the icon
+        // itself; the static resources remain as a fallback if bitmap rendering fails.
+        tile.setIcon(drawIcon(inProgress ? -1 : level));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.setSubtitle(snapshot.watchName().isEmpty() ? null : snapshot.watchName());
         }
         tile.updateTile();
+    }
+
+    /**
+     * Builds the numeric icon at the density the system renders, using the shared colour rule.
+     * Falls back to a plain resource icon if bitmap rendering is impossible, so the tile never ends
+     * up blank.
+     */
+    private Icon drawIcon(int level) {
+        try {
+            int sizePx = Math.max(24, Math.round(
+                    getResources().getDisplayMetrics().density * TileIconRenderer.SIZE_DP));
+            // The host re-tints a tile icon to the theme accent, so a coloured bitmap would be
+            // overridden anyway. White keeps maximum contrast against both the active tint and the
+            // inactive wash, and is what every system tile uses.
+            return TileIconRenderer.iconFor(level, Color.WHITE, sizePx);
+        } catch (RuntimeException | OutOfMemoryError unavailable) {
+            return Icon.createWithResource(this,
+                    level < 0 ? R.drawable.tile_watch_dim : tileIconFor(level));
+        }
     }
 
     /** Icon variant matching the ring's colour rule, so tile and widget agree at a glance. */
