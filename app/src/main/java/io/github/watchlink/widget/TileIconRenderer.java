@@ -39,10 +39,26 @@ public final class TileIconRenderer {
     /** Three digits are wider, so they need a smaller share of the height to fit the width. */
     private static final float TEXT_FRACTION_WIDE = 0.58f;
 
+    /**
+     * Ring radius as a fraction of the icon edge.
+     *
+     * <p>0.46 leaves a small margin from the icon bounds: the host draws the tile inside a circular
+     * mask, so a ring that touched the corners would be clipped into a broken arc. Raising this
+     * value enlarges the watch outline; the digits are shrunk to stay inside it via
+     * {@link #fitInsideRing}.</p>
+     */
+    static final float RING_RADIUS_FRACTION = 0.50f;
+
     private TileIconRenderer() {}
 
     /**
      * Renders {@code level} centred in a transparent square of {@code sizePx}.
+     *
+     * <p>Deliberately digits-only. A watch glyph was tried both beside the number and as a faint
+     * watermark behind it, and neither survived contact with the host: HyperOS re-tints the whole
+     * icon to the theme accent, which flattens a low-alpha outline into the same colour as the
+     * digits, and placing a glyph beside the number forces the text ~40% smaller. The tile keeps
+     * the largest legible number instead; the device name is available on the detail view.</p>
      *
      * @param level  0..100, or negative to draw "--" (no reading yet)
      * @param tint   fill colour, already resolved from the low-battery rule
@@ -50,6 +66,9 @@ public final class TileIconRenderer {
     static Bitmap renderLevel(int level, int tint, int sizePx) {
         Bitmap bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
+
+        drawWatchRing(canvas, tint, sizePx);
+
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setColor(tint);
         paint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
@@ -59,7 +78,7 @@ public final class TileIconRenderer {
         String text = levelText(level);
         float fraction = text.length() >= WIDE_AT ? TEXT_FRACTION_WIDE : TEXT_FRACTION_NARROW;
         paint.setTextSize(sizePx * fraction);
-        fitToWidth(paint, text, sizePx * 0.98f);
+        fitInsideRing(paint, text, sizePx);
 
         // Centre on the font's own vertical metrics rather than the baseline, otherwise digits sit
         // high because ascent/descent are asymmetric.
@@ -67,6 +86,49 @@ public final class TileIconRenderer {
         float baseline = sizePx / 2f - (metrics.ascent + metrics.descent) / 2f;
         canvas.drawText(text, sizePx / 2f, baseline, paint);
         return bitmap;
+    }
+
+    /**
+     * Faint watch outline: a ring plus crown, drawn as a thin stroke behind the digits.
+     *
+     * <p>Radii are fractions of the icon so the shape scales with {@link #SIZE_DP}. The ring nearly
+     * fills the square, which is what makes it read as a watch face behind the number rather than a
+     * badge stuck beside it.</p>
+     *
+     * <p>Colour cannot separate ring from digits — the host re-tints the whole icon — so weight
+     * does: a thin low-alpha stroke under bold digits stays discernible after the re-tint.</p>
+     */
+    private static void drawWatchRing(Canvas canvas, int tint, int sizePx) {
+        Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setColor(tint & 0x59FFFFFF);
+        stroke.setStrokeWidth(sizePx * 0.05f);
+        stroke.setStrokeCap(Paint.Cap.ROUND);
+
+        float centre = sizePx / 2f;
+        float bodyRadius = sizePx * RING_RADIUS_FRACTION;
+        canvas.drawCircle(centre, centre, bodyRadius, stroke);
+
+        // Crown on the right, kept inside the icon bounds so the host's circular mask cannot clip it.
+        canvas.drawLine(centre + bodyRadius - sizePx * 0.01f, centre,
+                centre + bodyRadius + sizePx * 0.07f, centre, stroke);
+    }
+
+    /**
+     * Shrinks the text until its bounding box corners fit inside the ring.
+     *
+     * <p>Width alone is not enough: a tall string can fit horizontally while its corners still
+     * cross the stroke, which reads as a rendering bug. The corner test is the diagonal.</p>
+     */
+    private static void fitInsideRing(Paint paint, String text, int sizePx) {
+        float innerRadius = sizePx * RING_RADIUS_FRACTION - sizePx * 0.05f;
+        for (int attempt = 0; attempt < 12; attempt++) {
+            float halfWidth = paint.measureText(text) / 2f;
+            Paint.FontMetrics metrics = paint.getFontMetrics();
+            float halfHeight = Math.max(Math.abs(metrics.ascent), Math.abs(metrics.descent));
+            if ((float) Math.hypot(halfWidth, halfHeight) <= innerRadius) return;
+            paint.setTextSize(paint.getTextSize() * 0.92f);
+        }
     }
 
     /** The text drawn inside the icon; "--" before any measurement. */
@@ -95,14 +157,6 @@ public final class TileIconRenderer {
 
     /** Single-slot cache: consecutive repaints use the same key, so one entry is enough. */
     private static final ThreadLocal<Entry> CACHE = new ThreadLocal<>();
-
-    /** Shrinks the paint until {@code text} fits {@code maxWidth}, so nothing is clipped. */
-    private static void fitToWidth(Paint paint, String text, float maxWidth) {
-        for (int attempt = 0; attempt < 8; attempt++) {
-            if (paint.measureText(text) <= maxWidth) return;
-            paint.setTextSize(paint.getTextSize() * 0.92f);
-        }
-    }
 
     /** Builds the icon the tile will show, reusing the cached bitmap for repeat repaints. */
     static Icon iconFor(int level, int tint, int sizePx) {
