@@ -48,4 +48,17 @@ public class WatchBatteryRingTest {
         assertTrue(WatchBatteryWidget.isLowBattery(0));
         assertEquals(20, WatchBatteryWidget.LOW_BATTERY_PERCENT);
     }
+
+    /**
+     * The tile and the widget must agree on the colour boundary, otherwise the same reading looks
+     * green in one surface and orange in the other. Both route through isLowBattery, so this pins
+     * the shared rule rather than duplicating it.
+     */
+    @Test public void widgetAndTileShareOneColourRule() {
+        for (int level = 0; level <= 100; level++) {
+            assertEquals("level " + level,
+                    WatchBatteryWidget.isLowBattery(level),
+                    WatchBatteryTileService.isLowBatteryForTile(level));
+        }
+    }
 }

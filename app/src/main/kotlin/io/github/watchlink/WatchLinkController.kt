@@ -36,6 +36,7 @@ import io.github.watchlink.update.ReleaseUpdateModel
 import io.github.watchlink.wifi.RootWifiConfigReader
 import io.github.watchlink.wifi.WifiNetworkRecord
 import io.github.watchlink.wifi.WifiSyncWire
+import io.github.watchlink.widget.WatchBatteryTileService
 import io.github.watchlink.widget.WatchBatteryWidget
 import io.github.watchlink.widget.WatchStatusCache
 import kotlinx.coroutines.CancellationException
@@ -176,6 +177,8 @@ internal object WatchLinkController {
                 if (reply.reachable() && reply.watchConnected()) {
                     WatchStatusCache.store(appContext, reply)
                     WatchBatteryWidget.requestUpdate(appContext)
+                    // Keep the Quick Settings tile in step with the widget; both read this cache.
+                    WatchBatteryTileService.requestUpdate(appContext)
                 }
                 if (continuation.isActive) continuation.resume(reply)
             }

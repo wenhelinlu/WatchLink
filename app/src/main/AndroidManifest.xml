@@ -79,5 +79,18 @@
                 android:resource="@xml/watch_battery_widget_info" />
         </receiver>
 
+        <!-- Quick Settings tile. The system binds it, hence the dedicated permission; the tile
+             itself only reads the shared cache and issues one authenticated query per tap. -->
+        <service
+            android:name=".widget.WatchBatteryTileService"
+            android:exported="true"
+            android:icon="@drawable/tile_watch_ok"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
     </application>
 </manifest>

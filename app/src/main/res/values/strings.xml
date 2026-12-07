@@ -7,4 +7,5 @@
     <string name="widget_label">手表电量</string>
     <string name="widget_watch_icon">手表</string>
     <string name="widget_ring_description">手表电量环</string>
+    <string name="tile_label">手表电量</string>
 </resources>
