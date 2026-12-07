@@ -16,4 +16,9 @@
     <color name="widget_text_secondary">#B30B1215</color>
     <color name="widget_accent">#1E56EB</color>
     <color name="widget_track">#24101A1C</color>
+
+    <!-- Ring gauge: kept identical to the light palette so the widget reads the same either way. -->
+    <color name="ring_ok">#38C172</color>
+    <color name="ring_low">#F5A524</color>
+    <color name="ring_track">#33FFFFFF</color>
 </resources>

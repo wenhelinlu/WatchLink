@@ -78,6 +78,56 @@ public final class WatchBatteryWidget extends AppWidgetProvider {
         }
     }
 
+    /**
+     * Percentage at or below which the ring turns orange. Chosen to match the app's default
+     * low-battery threshold so the widget and the notification agree on what "low" means.
+     */
+    static final int LOW_BATTERY_PERCENT = 20;
+
+    /** Ring images are pre-generated in 5% buckets; the widget picks the nearest one. */
+    private static final int[] RING_BUCKETS = {
+            0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100
+    };
+
+    private static final int[] RING_RES = {
+            R.drawable.ring_000, R.drawable.ring_005, R.drawable.ring_010, R.drawable.ring_015,
+            R.drawable.ring_020, R.drawable.ring_025, R.drawable.ring_030, R.drawable.ring_035,
+            R.drawable.ring_040, R.drawable.ring_045, R.drawable.ring_050, R.drawable.ring_055,
+            R.drawable.ring_060, R.drawable.ring_065, R.drawable.ring_070, R.drawable.ring_075,
+            R.drawable.ring_080, R.drawable.ring_085, R.drawable.ring_090, R.drawable.ring_095,
+            R.drawable.ring_100
+    };
+
+    /**
+     * Index of the pre-generated ring nearest {@code level}, clamped to 0..100.
+     *
+     * <p>Pure so the bucketing is covered by a JVM test: an off-by-one here would silently show the
+     * wrong gauge, which is exactly the kind of defect a screenshot would not reveal.</p>
+     */
+    static int ringBucketIndex(int level) {
+        int clamped = Math.max(0, Math.min(100, level));
+        int best = 0;
+        int bestDistance = Integer.MAX_VALUE;
+        for (int i = 0; i < RING_BUCKETS.length; i++) {
+            int distance = Math.abs(RING_BUCKETS[i] - clamped);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    /** Nearest pre-generated ring for a level, clamped to 0..100. */
+    static int ringResourceFor(int level) {
+        return RING_RES[ringBucketIndex(level)];
+    }
+
+    /** True when the ring should use the low-battery colour for this level. */
+    static boolean isLowBattery(int level) {
+        return level <= LOW_BATTERY_PERCENT;
+    }
+
     /** Composes the widget's RemoteViews from a cached or freshly measured snapshot. */
     static RemoteViews buildViews(Context context, WatchStatusCache.Snapshot snapshot, boolean measuring) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_watch_battery);
@@ -86,36 +136,38 @@ public final class WatchBatteryWidget extends AppWidgetProvider {
         String caption;
         boolean showCharging = false;
         int level = 0;
+        boolean hasReading = false;
 
         if (measuring) {
             batteryText = "--";
             caption = "读取中…";
         } else if (!snapshot.connected()) {
-            batteryText = snapshot.hasBattery() ? snapshot.battery() + "%" : "--";
+            batteryText = snapshot.hasBattery() ? String.valueOf(snapshot.battery()) : "--";
             caption = snapshot.hasBattery()
-                    ? "未连接\n" + WatchStatusCache.timeLabel(snapshot.measuredAt())
-                    : "点按读取";
+                    ? "手表未连接\n" + WatchStatusCache.timeLabel(snapshot.measuredAt())
+                    : "点按读取手表电量";
             level = snapshot.hasBattery() ? Math.max(0, Math.min(100, snapshot.battery())) : 0;
+            hasReading = snapshot.hasBattery();
         } else if (snapshot.hasBattery()) {
-            batteryText = snapshot.battery() + "%";
+            // Bare number inside the ring; the ring's sweep already conveys "percent".
+            batteryText = String.valueOf(snapshot.battery());
             showCharging = snapshot.charging();
             level = Math.max(0, Math.min(100, snapshot.battery()));
+            hasReading = true;
             String time = WatchStatusCache.timeLabel(snapshot.measuredAt());
-            // Two short lines fit the narrow caption column; a single long line would clip.
-            caption = showCharging ? "充电中\n" + time
-                    : (time.isEmpty() ? "点按刷新" : "更新于\n" + time);
+            caption = showCharging ? "充电中" + (time.isEmpty() ? "" : "\n" + time)
+                    : (time.isEmpty() ? "点按刷新" : "更新于 " + time);
         } else {
             batteryText = "--";
-            caption = "点按读取";
+            caption = "点按读取手表电量";
         }
 
         views.setTextViewText(R.id.widget_battery, batteryText);
         views.setTextViewText(R.id.widget_caption, caption);
         views.setTextViewText(R.id.widget_name, snapshot.watchName());
-        views.setViewVisibility(R.id.widget_charging, showCharging ? View.VISIBLE : View.GONE);
-        views.setProgressBar(R.id.widget_level, 100, level, false);
-        // Hide the gauge entirely until there is a real number; an empty bar reads as 0%.
-        views.setViewVisibility(R.id.widget_level, level > 0 ? View.VISIBLE : View.INVISIBLE);
+        // The ring bakes its own colour: green above the threshold, orange at or below it. Without a
+        // reading the track-only ring is shown so the gauge never claims a level it did not measure.
+        views.setImageViewResource(R.id.widget_ring, hasReading ? ringResourceFor(level) : R.drawable.ring_000);
 
         // Body refreshes; the header opens the app so the widget doubles as a launcher.
         views.setOnClickPendingIntent(R.id.widget_root, refreshIntent(context));

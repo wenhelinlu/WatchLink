@@ -1,25 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  RemoteViews-safe layout: only LinearLayout / TextView / ImageView / ProgressBar.
+  RemoteViews-safe layout: only LinearLayout / FrameLayout / TextView / ImageView.
 
-  Fitted for a 2x1 cell. Height budget is tight, so the content is two rows plus a hairline gauge:
-    1. header  - watch glyph + device name, and the charging bolt on the right
-    2. reading - large percentage, with the freshness caption right-aligned beside it
-    3. gauge   - thin level bar, kept at 3dp so it never pushes the caption out of view
-  Every vertical margin is 2-6dp; anything larger clips on 2x1.
+  Vertical stack, sized for a 2x1 cell:
+    1. header - watch glyph + device name, as before
+    2. body   - ring gauge with the bare number centred inside, caption to its right
+
+  RemoteViews cannot draw arcs, so the ring is a pre-generated vector that bakes the track and the
+  coloured arc into one drawable - one ImageView, no compositing. buildViews() swaps it for the
+  bucket nearest the real percentage and it turns orange at or below the low-battery threshold.
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
+    android:gravity="center_vertical"
     android:paddingStart="14dp"
     android:paddingEnd="14dp"
-    android:paddingTop="9dp"
-    android:paddingBottom="9dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="8dp"
     android:background="@drawable/widget_background">
 
-    <!-- Row 1: glyph + name + charging bolt -->
+    <!-- Header: watch glyph + device name -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -28,8 +31,8 @@
 
         <ImageView
             android:id="@+id/widget_watch_icon"
-            android:layout_width="13dp"
-            android:layout_height="13dp"
+            android:layout_width="12dp"
+            android:layout_height="12dp"
             android:contentDescription="@string/widget_watch_icon"
             android:src="@drawable/widget_watch" />
 
@@ -40,62 +43,63 @@
             android:layout_weight="1"
             android:layout_marginStart="5dp"
             android:maxLines="1"
-            android:ellipsize="end"
+            android:ellipsize="middle"
             android:textColor="@color/widget_text_secondary"
             android:textSize="11sp"
             android:text="华为手表" />
-
-        <ImageView
-            android:id="@+id/widget_charging"
-            android:layout_width="13dp"
-            android:layout_height="13dp"
-            android:layout_marginStart="4dp"
-            android:visibility="gone"
-            android:contentDescription="@string/widget_charging"
-            android:src="@drawable/widget_charging" />
     </LinearLayout>
 
-    <!-- Row 2: percentage + caption sharing one line, which is what a 2x1 cell can afford -->
+    <!-- Body: ring with the bare number inside, caption on the right -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="1dp"
+        android:layout_marginTop="5dp"
         android:orientation="horizontal"
-        android:gravity="bottom">
+        android:gravity="center_vertical">
 
-        <TextView
-            android:id="@+id/widget_battery"
+        <FrameLayout
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:layout_marginEnd="10dp">
+
+            <ImageView
+                android:id="@+id/widget_ring"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@string/widget_ring_description"
+                android:src="@drawable/ring_000" />
+
+            <!-- Bare level: the ring itself carries the meaning, so no % sign here -->
+            <TextView
+                android:id="@+id/widget_battery"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="@color/widget_text_primary"
+                android:textSize="17sp"
+                android:textStyle="bold"
+                android:letterSpacing="-0.03"
+                android:text="--" />
+        </FrameLayout>
+
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:textColor="@color/widget_text_primary"
-            android:textSize="30sp"
-            android:textStyle="bold"
-            android:letterSpacing="-0.02"
-            android:text="--" />
+            android:orientation="vertical"
+            android:gravity="center_vertical">
 
-        <TextView
-            android:id="@+id/widget_caption"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="3dp"
-            android:maxLines="2"
-            android:gravity="end"
-            android:textColor="@color/widget_text_secondary"
-            android:textSize="9sp"
-            android:text="" />
+            <TextView
+                android:id="@+id/widget_caption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:maxLines="2"
+                android:ellipsize="end"
+                android:textColor="@color/widget_text_secondary"
+                android:textSize="10sp"
+                android:text="点按读取手表电量" />
+        </LinearLayout>
     </LinearLayout>
-
-    <!-- Row 3: level gauge. Kept at 3dp with a small top margin so it survives on 2x1. -->
-    <ProgressBar
-        android:id="@+id/widget_level"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent"
-        android:layout_height="3dp"
-        android:layout_marginTop="5dp"
-        android:max="100"
-        android:progress="0"
-        android:progressDrawable="@drawable/widget_level" />
 </LinearLayout>

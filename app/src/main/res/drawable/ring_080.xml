@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ring gauge at 80%. Track plus arc in one drawable so RemoteViews needs a single ImageView.
+     Generated asset - edit the generator, not this file. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path
+        android:pathData="M32,7 A25,25 0 1,1 31.99,7"
+        android:strokeColor="@color/ring_track"
+        android:strokeWidth="5.5"
+        android:fillColor="@android:color/transparent" />
+    <path
+        android:pathData="M32,7 A25,25 0 1,1 8.22,24.27"
+        android:strokeColor="@color/ring_ok"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:fillColor="@android:color/transparent" /></vector>
