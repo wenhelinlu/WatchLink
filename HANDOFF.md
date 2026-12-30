@@ -709,9 +709,7 @@ HFP 回传到 `Connection` 的 `onAnswer()` / `onReject()` / `onDisconnect()`，
 - **当前已安装状态（2026-12-30）**：`MsgText(1, "<昵称> · 微信语音")` + `MsgText(7, "00000000")`，
   已以 `0.82.3 / 178` 签名 Release APK 安装至 `192.168.8.100:5555`（**未升级版本号、未推送**），
   待下次继续真机验证第一行显示效果与截断情况。
-- **下次候选实验**：`NotifySendData.buildCommand` 第 5 个参数 `packageName` 会被序列化为 `Service 2 / Cmd 1`
-  的 TLV 17（`0x11`），而 `MsgImage` 不会被序列化进该指令。后续可尝试传入 `"com.tencent.mm"` 验证
-  WATCH 5 是否会在 `msgType=1` 来电界面顶部头像位渲染微信图标。
+- **TLV 17 实验结论（已否决）**：`NotifySendData.buildCommand` 第 5 参传入 `"com.tencent.mm"`（TLV 17）后，WATCH 5 仍不显示微信图标，且在手表拒接/挂断后手表会持续震动（`msgType=12` 的 `packageName=null` 无法匹配停止带包名的 `msgType=1` 震动状态机）；已回退为 `null`。
 
 ---
 

@@ -189,6 +189,8 @@ final class HealthWechatCallBridge {
                 if (number != null) {
                     textList.add(msgTextCtor.newInstance(TEXT_TYPE_NUMBER, number));
                 }
+                // Keep packageName null on msgType=1: passing "com.tencent.mm" (TLV 17) does not show a
+                // WeChat icon on WATCH 5 and prevents msgType=12 (packageName=null) from stopping vibration.
                 Object cmd = buildCommand.invoke(nsd, MSG_TYPE_INCOMING, true,
                         new ArrayList<>(), textList, null);
                 if (extendIncoming != null && cmd != null) {
