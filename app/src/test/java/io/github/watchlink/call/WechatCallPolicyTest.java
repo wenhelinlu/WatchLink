@@ -46,4 +46,12 @@ public final class WechatCallPolicyTest {
         assertEquals(64, safe.length());
         assertNull(WechatCallPolicy.callerName(" \n\t ", null));
     }
+
+    @Test public void callerNameFallsBackToCallStylePersonAndConversationTitle() {
+        assertEquals("张三", WechatCallPolicy.callerName("微信", "语音通话中", "张三", "群聊"));
+        assertEquals("张三", WechatCallPolicy.callerName(null, null, "张三", "忽略"));
+        assertEquals("群聊名称", WechatCallPolicy.callerName("微信", "语音通话中", "WeChat", "群聊名称"));
+        assertEquals("李四", WechatCallPolicy.callerName("李四", "语音通话中", "张三", "群聊名称"));
+        assertNull(WechatCallPolicy.callerName("微信", "语音通话中", "微信", "WeChat"));
+    }
 }

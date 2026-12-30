@@ -60,17 +60,28 @@ final class WechatCallNotificationBridge {
 
         String title = null;
         String text = null;
+        String personName = null;
+        String conversationTitle = null;
         if (notification != null && notification.extras != null) {
             CharSequence rawTitle = notification.extras.getCharSequence(Notification.EXTRA_TITLE);
             CharSequence rawText = notification.extras.getCharSequence(Notification.EXTRA_TEXT);
             title = rawTitle == null ? null : rawTitle.toString();
             text = rawText == null ? null : rawText.toString();
+            try {
+                android.app.Person person = notification.extras.getParcelable(
+                        Notification.EXTRA_CALL_PERSON, android.app.Person.class);
+                if (person != null && person.getName() != null) {
+                    personName = person.getName().toString();
+                }
+            } catch (RuntimeException ignored) {}
+            CharSequence rawConv = notification.extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE);
+            conversationTitle = rawConv == null ? null : rawConv.toString();
         }
         synchronized (lock) {
             if (closed) return false;
             if (carrier && !incomingHint) return false;
             if (trigger) incomingHint = true;
-            String caller = WechatCallPolicy.callerName(title, text);
+            String caller = WechatCallPolicy.callerName(title, text, personName, conversationTitle);
             if (caller != null) latestCaller = caller;
             if (sbn.getKey() != null && callKeys.add(sbn.getKey())) scheduleLocked();
             return true;

@@ -61,6 +61,7 @@ final class HealthAlarmBridge extends BroadcastReceiver {
     private HealthDisconnectNotificationBridge disconnectNotifyBridge;
     private HealthBatteryAlertBridge batteryAlertBridge;
     private HealthNotificationRemovalBridge notificationRemovalBridge;
+    private HealthWechatCallBridge wechatCallBridge;
     private HealthWechatTakeover wechatTakeover;
     private HealthWatchStatusCollector watchStatusCollector;
     private HealthWatchImageResolver watchImageResolver;
@@ -174,6 +175,8 @@ final class HealthAlarmBridge extends BroadcastReceiver {
         wechatTakeover.install(installer);
         notificationRemovalBridge = new HealthNotificationRemovalBridge(app, settings, worker, readiness, disconnectNotify);
         notificationRemovalBridge.install(installer, symbols);
+        wechatCallBridge = new HealthWechatCallBridge(app, ownerUid, worker);
+        wechatCallBridge.install(installer, symbols);
 
         HealthBatteryAlertBridge batteryAlert = new HealthBatteryAlertBridge(
                 app, settings, worker,
@@ -400,6 +403,7 @@ final class HealthAlarmBridge extends BroadcastReceiver {
             watchStatusCollector = null;
         }
         if (notificationRemovalBridge != null) { notificationRemovalBridge.close(); notificationRemovalBridge = null; }
+        if (wechatCallBridge != null) { wechatCallBridge.close(); wechatCallBridge = null; }
         if (wechatTakeover != null) { wechatTakeover.close(); wechatTakeover = null; }
         if (sleepDndBridge != null) {
             try { sleepDndBridge.close(); } catch (RuntimeException ignored) {}

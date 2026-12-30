@@ -27,7 +27,7 @@ public final class WatchLinkCallService extends ConnectionService {
         connection.setConnectionProperties(Connection.PROPERTY_SELF_MANAGED);
         connection.setAudioModeIsVoip(true);
         Uri address = request == null ? null : request.getAddress();
-        if (address == null) address = Uri.fromParts("tel", "10000000", null);
+        if (address == null) address = Uri.fromParts("tel", "00000000", null);
         connection.setAddress(address, TelecomManager.PRESENTATION_ALLOWED);
         String caller = null;
         if (request != null && request.getExtras() != null) {

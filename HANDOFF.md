@@ -2,7 +2,7 @@
 
 交接文档。记录已完成的工作、踩过的坑与经验，供新对话快速接手。
 
-最后更新：2026-12-27
+最后更新：2026-12-30
 
 ---
 
@@ -17,7 +17,7 @@
 | applicationId | `io.github.maimaiguanfan.watchlink` → **`io.github.wenhelinlu.hyperwatchlink`** |
 | Java 包名 namespace | `io.github.watchlink`（**未改**，只改 applicationId） |
 | 应用显示名 | HyperWatchLink |
-| 当前版本 | `0.82.2` / versionCode `177` |
+| 当前版本 | `0.82.3` / versionCode `178` |
 | 签名 | `release.jks`（别名 `nerdcontrol`），SHA-256 `dfb9422f...39333b47` |
 | 密钥位置 | `D:\Work\AndroidStudioProjects\NerdControl-release\`（**仓库外，需备份**） |
 
@@ -683,6 +683,35 @@ HFP 回传到 `Connection` 的 `onAnswer()` / `onReject()` / `onDisconnect()`，
 - 临时探针代码已移除（`HealthWechatTakeover` 保持原微信静默接管逻辑，不影响正式 Telecom/HFP 路径）。
   结论：Health 17.0.10/17.0.11 的原生 WeChat VoIP 推送是“来电人名称 + 仅拒接”通道；完整的接听+
   音频要走系统/HFP 或其他系统级集成，单靠 Health hook 当前 APK 不可兼得。
+
+### 3.23 手表来电显示微信联系人昵称（NotifySendData Service 2 / Cmd 1）
+
+- **实现方案**：
+  - `WechatCallNotificationBridge` 从微信通知提取 `Notification.EXTRA_CALL_PERSON` 与
+    `Notification.EXTRA_CONVERSATION_TITLE`，通过 4 参 `WechatCallPolicy.callerName(...)` 解析联系人昵称
+    （过滤 `"微信"` / `"WeChat"` 等泛化名称）。
+  - `WatchLinkCallHub` 将 `CALL_ADDRESS` 改为 `"00000000"`（`WatchLinkCallService` 兜底 URI 同步改为
+    `"00000000"`），并在来电/接听/结束时发送 `WechatCallWire.ACTION_HEALTH_CALL_META`
+    （`RINGING` / `ANSWERED` / `ENDED`）。
+  - 新增 `HealthWechatCallBridge`（运行于华为健康 `:PhoneService`）：按唯一参数/返回值签名反射定位
+    `NotifySendData`（17.0.10.330 为 `ocp`）与 `PhoneListManager`，发送 `Service 2 / Cmd 1`
+    （`msgType = 1 / 13 / 12`，`sendCommand(..., 3)`），并在 `PhoneListManager` 上安装 fail-open 的
+    60s 空来电包抑制 Hook（`health.wechat.call.suppress_empty_ring`）。
+- **诊断与单测**：`DiagnosticEvents` 新增 `WECHAT_CALL_META_READY/UNAVAILABLE`、`WECHAT_CALL_META`、
+  `WECHAT_CALL_META_FAILED` 及 `state=ANSWERED` 白名单；单测基线提升至 **653 tests / 0 failures**。
+- **WATCH 5 固件实测规则（4 轮真机验证）**：
+  1. `textType=5`（黄页）和 `textType=6`（标记）都会在第一行覆盖 `textType=1`（联系人昵称）。
+  2. `13912345678` 会触发手表归属地数据库显示（`江苏常州 移动`）；改用 `"00000000"` 可避免。
+  3. `PhoneListManager` 会在响铃约 3s 后补发空来电包覆盖昵称，已由
+     `health.wechat.call.suppress_empty_ring` 抑制。
+  4. **`textType=7` 必须与 HFP `CALL_ADDRESS`（`"00000000"`）严格一致**；将 `textType=7` 改为
+     `"微信语音"` 后，约 1s 后 HFP 连接时手表会丢弃 BLE 昵称并回退显示 `"00000000"`。
+- **当前已安装状态（2026-12-30）**：`MsgText(1, "<昵称> · 微信语音")` + `MsgText(7, "00000000")`，
+  已以 `0.82.3 / 178` 签名 Release APK 安装至 `192.168.8.100:5555`（**未升级版本号、未推送**），
+  待下次继续真机验证第一行显示效果与截断情况。
+- **下次候选实验**：`NotifySendData.buildCommand` 第 5 个参数 `packageName` 会被序列化为 `Service 2 / Cmd 1`
+  的 TLV 17（`0x11`），而 `MsgImage` 不会被序列化进该指令。后续可尝试传入 `"com.tencent.mm"` 验证
+  WATCH 5 是否会在 `msgType=1` 来电界面顶部头像位渲染微信图标。
 
 ---
 

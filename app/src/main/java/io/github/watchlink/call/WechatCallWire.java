@@ -28,11 +28,14 @@ public final class WechatCallWire {
 
     public static final String ACTION_COMMAND = BuildConfig.APPLICATION_ID + ".action.WECHAT_CALL_COMMAND_V1";
     public static final String ACTION_EVENT = BuildConfig.APPLICATION_ID + ".action.WECHAT_CALL_EVENT_V1";
+    public static final String ACTION_HEALTH_CALL_META = BuildConfig.APPLICATION_ID + ".action.WECHAT_CALL_META_V1";
 
     public static final String EXTRA_STATE = "state";
     public static final String EXTRA_COMMAND = "cmd";
     public static final String EXTRA_CALLER = "caller";
+    public static final String EXTRA_NUMBER = "number";
     public static final String STATE_RINGING = "RINGING";
+    public static final String STATE_ANSWERED = "ANSWERED";
     public static final String STATE_ENDED = "ENDED";
 
     public static final String CMD_ACCEPT = "ACCEPT";
@@ -74,6 +77,32 @@ public final class WechatCallWire {
         app.sendBroadcast(message, null,
                 BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
         return true;
+    }
+
+    /** Called from the owner app to mirror Telecom call metadata to Health :PhoneService. */
+    @RequiresApi(34)
+    public static boolean sendHealthCallMeta(Context app, String state, String callerName, String phoneNumber) {
+        if (app == null || (!STATE_RINGING.equals(state) && !STATE_ANSWERED.equals(state)
+                && !STATE_ENDED.equals(state))) {
+            return false;
+        }
+        try {
+            Intent message = new Intent(ACTION_HEALTH_CALL_META)
+                    .setPackage(HEALTH_PACKAGE)
+                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND | Intent.FLAG_RECEIVER_REGISTERED_ONLY)
+                    .putExtra(EXTRA_STATE, state)
+                    .putExtra("at", System.currentTimeMillis())
+                    .putExtra("elapsed", SystemClock.elapsedRealtime());
+            String caller = WechatCallPolicy.sanitize(callerName);
+            if (caller != null) message.putExtra(EXTRA_CALLER, caller);
+            String number = WechatCallPolicy.sanitize(phoneNumber);
+            if (number != null) message.putExtra(EXTRA_NUMBER, number);
+            app.sendBroadcast(message, null,
+                    BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
+            return true;
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
     }
 
     public static boolean isFreshEvent(Intent intent) {

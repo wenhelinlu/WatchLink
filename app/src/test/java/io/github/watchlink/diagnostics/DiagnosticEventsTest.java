@@ -55,6 +55,19 @@ public final class DiagnosticEventsTest {
                 DiagnosticEvents.event("WECHAT_CALL_TELECOM cmd=INCOMING result=SUBMITTED number=private"));
         assertEquals("WECHAT_CALL_APP_REJECTED reason=PERMISSION_DENIED",
                 DiagnosticEvents.event("WECHAT_CALL_APP_REJECTED reason=PERMISSION_DENIED uid=private"));
+        for (String event : new String[]{
+                "WECHAT_CALL_META_READY", "WECHAT_CALL_META_UNAVAILABLE",
+                "WECHAT_CALL_META", "WECHAT_CALL_META_FAILED"}) {
+            assertEquals(event, DiagnosticEvents.event(event));
+        }
+        assertEquals("WECHAT_CALL_META state=RINGING result=SENT",
+                DiagnosticEvents.event("WECHAT_CALL_META state=RINGING result=SENT caller=张三 number=13912345678"));
+        assertEquals("WECHAT_CALL_META state=ANSWERED result=SENT",
+                DiagnosticEvents.event("WECHAT_CALL_META state=ANSWERED result=SENT caller=private"));
+        assertEquals("WECHAT_CALL_META state=ENDED result=FAILED",
+                DiagnosticEvents.event("WECHAT_CALL_META state=ENDED result=FAILED number=private"));
+        assertEquals("WECHAT_CALL_META_FAILED type=InvocationTargetException",
+                DiagnosticEvents.event("WECHAT_CALL_META_FAILED type=InvocationTargetException message=private"));
     }
 
     @Test public void hyperOsTimerFieldsSurviveAllowlistWithoutPrivateData() {

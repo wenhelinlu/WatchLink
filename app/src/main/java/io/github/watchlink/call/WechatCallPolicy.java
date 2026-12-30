@@ -37,8 +37,8 @@ public final class WechatCallPolicy {
 
     /** Extract a bounded display name from WeChat's call notification title/text. */
     public static String callerName(String title, String text) {
-        String safeTitle = sanitize(title);
-        if (safeTitle != null && !"微信".equals(safeTitle) && !"WeChat".equalsIgnoreCase(safeTitle)) {
+        String safeTitle = nonGenericName(title);
+        if (safeTitle != null) {
             return safeTitle;
         }
         String safeText = sanitize(text);
@@ -47,6 +47,23 @@ public final class WechatCallPolicy {
             if (at > 0) return sanitize(safeText.substring(0, at));
         }
         return null;
+    }
+
+    /** Extract a bounded display name with CallStyle person and conversation fallbacks. */
+    public static String callerName(String title, String text, String personName, String conversationTitle) {
+        String primary = callerName(title, text);
+        if (primary != null) return primary;
+        String person = nonGenericName(personName);
+        if (person != null) return person;
+        return nonGenericName(conversationTitle);
+    }
+
+    private static String nonGenericName(String value) {
+        String safe = sanitize(value);
+        if (safe == null || "微信".equals(safe) || "WeChat".equalsIgnoreCase(safe)) {
+            return null;
+        }
+        return safe;
     }
 
     /** Strips control characters and bounds display text before it reaches Telecom extras. */

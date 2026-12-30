@@ -27,7 +27,7 @@ public final class WatchLinkCallHub {
     private static final String LEGACY_ACCOUNT_ID = "watchlink-wechat-poc";
     private static final String ACCOUNT_LABEL = "微信语音";
     private static final String CALLER_NAME = "微信语音";
-    private static final String CALL_ADDRESS = "13912345678";
+    private static final String CALL_ADDRESS = "00000000";
 
     private static volatile WatchLinkCallService.PendingConnection current;
     private static volatile String pendingCaller;
@@ -105,6 +105,7 @@ public final class WatchLinkCallHub {
             details.putString("caller", caller);
             extras.putBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS, details);
             tm.addNewIncomingCall(handle(context), extras);
+            WechatCallWire.sendHealthCallMeta(context, WechatCallWire.STATE_RINGING, caller, CALL_ADDRESS);
             ProbeLog.info("WECHAT_CALL_TELECOM cmd=INCOMING result=SUBMITTED");
             return "incoming submitted";
         } catch (RuntimeException | LinkageError error) {
@@ -118,6 +119,7 @@ public final class WatchLinkCallHub {
                                                   WatchLinkCallService.PendingConnection connection) {
         if (current != connection || connection.isLocallyEnding()) return;
         boolean sent = WechatCallWire.sendCommand(context, WechatCallWire.CMD_ACCEPT);
+        WechatCallWire.sendHealthCallMeta(context, WechatCallWire.STATE_ANSWERED, null, CALL_ADDRESS);
         ProbeLog.info("WECHAT_CALL_TELECOM cmd=ACCEPT result=" + (sent ? "SENT" : "FAILED"));
     }
 
@@ -126,6 +128,7 @@ public final class WatchLinkCallHub {
                                                   WatchLinkCallService.PendingConnection connection) {
         if (current != connection || connection.isLocallyEnding()) return;
         boolean sent = WechatCallWire.sendCommand(context, WechatCallWire.CMD_REJECT);
+        WechatCallWire.sendHealthCallMeta(context, WechatCallWire.STATE_ENDED, null, CALL_ADDRESS);
         ProbeLog.info("WECHAT_CALL_TELECOM cmd=REJECT result=" + (sent ? "SENT" : "FAILED"));
     }
 
@@ -134,6 +137,7 @@ public final class WatchLinkCallHub {
                                                       WatchLinkCallService.PendingConnection connection) {
         if (current != connection || connection.isLocallyEnding()) return;
         boolean sent = WechatCallWire.sendCommand(context, WechatCallWire.CMD_HANGUP);
+        WechatCallWire.sendHealthCallMeta(context, WechatCallWire.STATE_ENDED, null, CALL_ADDRESS);
         ProbeLog.info("WECHAT_CALL_TELECOM cmd=HANGUP result=" + (sent ? "SENT" : "FAILED"));
     }
 
@@ -147,6 +151,7 @@ public final class WatchLinkCallHub {
         int cause = connection.getState() == Connection.STATE_RINGING
                 ? DisconnectCause.CANCELED : DisconnectCause.LOCAL;
         connection.endLocally(cause);
+        WechatCallWire.sendHealthCallMeta(context, WechatCallWire.STATE_ENDED, null, CALL_ADDRESS);
         ProbeLog.info("WECHAT_CALL_TELECOM cmd=ENDED result=DISCONNECTED");
     }
 
