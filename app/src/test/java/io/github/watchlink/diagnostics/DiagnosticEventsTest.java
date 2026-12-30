@@ -33,6 +33,30 @@ public final class DiagnosticEventsTest {
         }
     }
 
+    @Test public void wechatCallBridgeEventsAndFieldsAreExportableWithoutNotificationContent() {
+        for (String event : new String[]{
+                "WECHAT_CALL_BRIDGE_READY", "WECHAT_CALL_BRIDGE_UNAVAILABLE",
+                "WECHAT_CALL_BRIDGE_REJECTED", "WECHAT_CALL_COMMAND",
+                "WECHAT_CALL_COMMAND_FAILED", "WECHAT_CALL_DETECTED",
+                "WECHAT_CALL_SEND_FAILED", "WECHAT_CALL_APP_STATE",
+                "WECHAT_CALL_APP_REJECTED", "WECHAT_CALL_TELECOM",
+                "WECHAT_CALL_TELECOM_FAILED"}) {
+            assertEquals(event, DiagnosticEvents.event(event));
+        }
+        assertEquals("WECHAT_CALL_BRIDGE_READY",
+                DiagnosticEvents.event("WECHAT_CALL_BRIDGE_READY version=private"));
+        assertEquals("WECHAT_CALL_COMMAND cmd=ACCEPT result=PUBLISHED",
+                DiagnosticEvents.event("WECHAT_CALL_COMMAND cmd=ACCEPT result=PUBLISHED text=private"));
+        assertEquals("WECHAT_CALL_APP_STATE state=RINGING",
+                DiagnosticEvents.event("WECHAT_CALL_APP_STATE state=RINGING key=private"));
+        assertEquals("WECHAT_CALL_DETECTED state=RINGING source=DAEMON caller=true",
+                DiagnosticEvents.event("WECHAT_CALL_DETECTED state=RINGING source=DAEMON caller=true callerName=private"));
+        assertEquals("WECHAT_CALL_TELECOM cmd=INCOMING result=SUBMITTED",
+                DiagnosticEvents.event("WECHAT_CALL_TELECOM cmd=INCOMING result=SUBMITTED number=private"));
+        assertEquals("WECHAT_CALL_APP_REJECTED reason=PERMISSION_DENIED",
+                DiagnosticEvents.event("WECHAT_CALL_APP_REJECTED reason=PERMISSION_DENIED uid=private"));
+    }
+
     @Test public void hyperOsTimerFieldsSurviveAllowlistWithoutPrivateData() {
         assertEquals("HYPEROS_TIMER_CARD op=CREATE",
                 DiagnosticEvents.event("HYPEROS_TIMER_CARD op=CREATE"));

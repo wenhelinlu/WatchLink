@@ -72,6 +72,7 @@ final class HealthDaemonLiveBridge {
     private HostSettings settings;
     private volatile HealthNotificationRemovalBridge.Capture removalCapture;
     private volatile HealthWechatTakeover.Capture wechatCapture;
+    private volatile WechatCallNotificationBridge wechatCalls;
     private BroadcastReceiver syncReceiver;
     private LiveRefreshEndpoint refreshEndpoint;
     private PhoneModeObserver modeObserver;
@@ -182,6 +183,13 @@ final class HealthDaemonLiveBridge {
                                 dndActive, focusActive, false, false,
                                 sbn.getPackageName(), category) != null;
 
+                        WechatCallNotificationBridge calls = wechatCalls;
+                        if (calls != null && calls.onPosted(sbn)) {
+                            // Our self-managed Telecom call is the single watch call surface.
+                            // Skipping Health's native handler here removes its earlier
+                            // "go answer on the phone" watch prompt for WeChat calls.
+                            return null;
+                        }
                         HealthWechatTakeover.Capture capture = wechatCapture;
                         if (capture != null && HealthWechatTakeover.WECHAT.equals(sbn.getPackageName())) {
                             String wechatQuiet = NotificationDndPolicy.evaluateSilentReason(
@@ -270,6 +278,10 @@ final class HealthDaemonLiveBridge {
                         if (liveHandoff != null) liveHandoff.cancel(sbn.getKey());
                         if (removalCapture != null) removalCapture.accept(sbn, true);
                         closeIfTracked(sbn);
+                        WechatCallNotificationBridge calls = wechatCalls;
+                        if (calls != null && HealthWechatTakeover.WECHAT.equals(sbn.getPackageName())) {
+                            calls.onRemoved(sbn);
+                        }
                         HealthWechatTakeover.Capture capture = wechatCapture;
                         if (capture != null) capture.remove(sbn);
                     }
@@ -294,6 +306,7 @@ final class HealthDaemonLiveBridge {
             wechatCapture = new HealthWechatTakeover.Capture(app, hostSettings, worker);
             try { wechatCapture.install(); }
             catch (RuntimeException err) { ProbeLog.failure("WECHAT_CAPTURE_UNAVAILABLE", err); }
+            wechatCalls = new WechatCallNotificationBridge(app, worker);
             active = true;
             listenerDiscovery.request();
             LiveRefreshWire.ready(app);
@@ -325,6 +338,7 @@ final class HealthDaemonLiveBridge {
         if (refreshEndpoint != null) { refreshEndpoint.close(); refreshEndpoint = null; }
         if (removalCapture != null) { removalCapture.close(); removalCapture = null; }
         if (wechatCapture != null) { wechatCapture.close(); wechatCapture = null; }
+        if (wechatCalls != null) { wechatCalls.close(); wechatCalls = null; }
         activeKeys.clear();
         activeGameKeys.clear();
         if (liveHandoff != null) liveHandoff.close();

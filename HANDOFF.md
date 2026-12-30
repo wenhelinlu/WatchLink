@@ -593,6 +593,97 @@ WindowManager `mUserRotationMode`）。抓到的解锁记录：`15:47:21 outer=0
 - **其他**：修复 `HyperOsClockBridge` DISMISS 异常误判、`TargetProfile` UNKNOWN ROM `supported()`、热重载 `ClockEarlyCapture` 守卫、`HyperOsDeliveryPipeline` 线程池关闭、`WatchLinkController` 导入备份有界读取防 OOM、`AppUpdater` 下载前签名校验与分片魔数、`SettingsBackup` 稳定键序、CI `apksigner` 失败中止与 tag/version 校验；删除未使用的 `HyperOsAlarmInventory`。
 - 真机验证（2026-12-27 23:05）：覆盖安装后热重载正常；15s 倒计时仅记 `CREATE`/`CLOSE` 零 `UPDATE` 刷屏，表端 `WATCH_DISMISS` 闭环通过。
 
+### 3.22 手表接听微信语音来电：自管理 Telecom + HFP（Phase 1 已真机验证）
+
+**思路（iOS CallKit 的 Android 对应物）**：微信语音是 VoIP，不给系统 Telecom；把来电以一个
+`CAPABILITY_SELF_MANAGED` 的 `ConnectionService` 上报给 Telecom，Telecom 会通过
+`BluetoothInCallService` 把来电状态发给已配对的 HFP 设备（华为手表），手表按键从
+HFP 回传到 `Connection` 的 `onAnswer()` / `onReject()` / `onDisconnect()`，接通后 Telecom
+把音频路由切到该 HFP 设备。
+
+**Phase 1 PoC（2026-12-30，Redmi K90 Pro Max / HyperOS / HUAWEI WATCH 5-925，真机已验证）**：
+
+- 假来电：`TelecomManager.addNewIncomingCall()` → `CallsManager NEW->RINGING, selfMgd=true`；
+  系统自动拉起此前未连接的 `HUAWEI WATCH 5-925` HFP（`Connected count 1`）。
+- HFP 向手表发 `RING` / `clcc`（`callState=4 ringingType=129`），用户在手表看到系统来电界面。
+- 手表拒接：`EVENT_TYPE_HANGUP_CALL[5]` → `BluetoothInCallService.hangupCall` →
+  `WatchLinkCallPoc: CONN onReject`，Connection 进入 DISCONNECTED。
+- 手表接听：`CONN onAnswer` → `STATE_ACTIVE`；约 0.2s 后
+  `onCallAudioStateChanged route=BLUETOOTH, activeBluetoothDevice=[HUAWEI WATCH 5-925]`。
+- 结论：手表来电界面、接听/拒接回传、通话音频路由三项全部打通；**真实微信音频是否走 SCO 仍待联调**。
+
+**Phase 2 已写代码（Hook 微信进程；本地编译/单测通过，尚未在真机验证）**：
+
+- `call/WechatCallWire.java`：两条认证 IPC。
+  1. Health `:DaemonService` → 本应用：显式组件广播 `ACTION_EVENT`，接收器校验 OS 提供的
+     `getSentFromUid()` == 已安装 Huawei Health UID、`getSentFromPackage()` == `com.huawei.health`，并校验 15s 新鲜度；
+  2. 本应用 → 微信主进程：`ACTION_COMMAND` 带模块签名权限
+     `io.github.wenhelinlu.hyperwatchlink.permission.CONTROL_RINGING`，且在微信进程内再次校验
+     `getSentFromUid()` == 模块应用 UID、`getSentFromPackage()` == 本应用包名。
+- `call/WechatCallEventReceiver.java`：manifest 导出的唤醒入口（发送方不是 Health 则拒绝）；
+  `state=RINGING` → `WatchLinkCallHub.startIncoming()`，`state=ENDED` → `onWechatEnded()`。
+- `call/WatchLinkCallHub.java` + `call/WatchLinkCallService.java`：正式化 self-managed 通话。
+  PhoneAccount id `watchlink-wechat`（首次注册时清理旧 `watchlink-wechat-poc`），label `微信语音`。
+  `Connection.onAnswer()` → 发 `ACCEPT` 给微信并 `setActive()`；`onReject()` → 发 `REJECT`；
+  `onDisconnect()` → 发 `HANGUP`；微信通知消失走 `onWechatEnded()` 本地静默断开（不向微信回发挂断）。
+- `xposed/WechatCallNotificationBridge.java`：挂在 `HealthDaemonLiveBridge` 的
+  `onNotificationPosted/onNotificationRemoved` 上，只认 `com.tencent.mm` + `Notification.category == "call"`，
+  按通知 key 聚合存在性并做 450ms 去抖，合并「来电通知被移除→接通通知重发」的间隙；
+  首次出现发 `RINGING`，全部消失发 `ENDED`。该监听独立于微信静默接管开关，不改动现有普通消息链路。
+- `xposed/WechatCallBridge.java`：微信 8.0.69 (3022) `classes13.dex` 内的已有蓝牙快捷接听入口：
+  反射构造 `com.tencent.mm.autogen.events.ShortcutVoipControllerEvent`，设置其 public final 字段
+  `g`（`Llm/mu;`）的 public int 字段 `a`：`1=ANSWER_CALL`、`2=HANGUP_CALL`，调用 public `e()Z`
+  发布到微信事件总线。`NewVoipMgr$14` 已监听该事件，operation 1 最终走 `d0.g0()Z`（接听），
+  operation 2 按状态走 `d0.y0/j0/s0`（拒接/挂断）。**发布事件前必须先把 `tm4.f.f`（public static
+  volatile boolean）置为 true**；这是微信 `IPCSyncInvokeTask_AnswerVoIP/HangupVoIP` 自身也做的事。
+  漏掉时 `NewVoipMgr$14` 在两个分支都会打 `current has not broadcast coming message, not allow to
+  response accept/reject` 并静默返回（真机实测：手表拒接后微信仍振铃到超时）。未触碰微信 UI 或音频栈。
+- `WatchLinkModule`：只对 `hostPackage == processName == com.tencent.mm` 安装微信桥；
+  `onPackageReady` 在 `HostApplicationReady.observe` 后注册动态接收器。微信桥不参与热重载，
+  模块更新后需重启微信主进程。`ModuleScope.requestAll()` 现在会在微信已安装时把 `com.tencent.mm`
+  加入作用域申请列表；**还必须在 `app/src/main/resources/META-INF/xposed/scope.list` 加一行
+  `com.tencent.mm`**（`module.prop` 是 `staticScope=true`，LSPosed 管理器只列出 `scope.list`
+  里的应用；漏掉这行时模块页只会显示原来的四个推荐应用，根本搜不到微信）。已加入并由 LSPosed 勾选；
+  未授权时桥不会加载。
+- 诊断事件（均已入 `DiagnosticEvents` 白名单并由测试锁定）：`WECHAT_CALL_BRIDGE_READY/UNAVAILABLE/REJECTED`、
+  `WECHAT_CALL_COMMAND/_FAILED`、`WECHAT_CALL_DETECTED/_SEND_FAILED`、`WECHAT_CALL_APP_STATE/_REJECTED`、
+  `WECHAT_CALL_TELECOM/_FAILED`。单测基线：**649 tests / 0 failures**（新增通知分类策略与诊断白名单测试）。
+
+**当前状态与下一步（2026-12-30 12:20）**：
+
+- 本地 `assembleRelease` 成功：versionCode 177 / 0.82.2，官方签名 `dfb942…`，含新桥代码。
+- 设备在 Phase 1 验证后网络离线（旧地址 192.168.8.100 不可达，新 WiFi 下未能重新建立 ADB），
+  因此 **Phase 2 新 APK 尚未安装、微信作用域尚未授权、真实微信来电未联调**。
+- 设备恢复步骤：安装 APK → 在 LSPosed 给 `com.tencent.mm` 授权（或应用诊断页「一键申请全部未勾选作用域」）
+  → 重启微信主进程 → 确认 logcat `WatchLink: WECHAT_CALL_BRIDGE_READY` → 打真实微信语音来电，依次验证：
+  手表弹系统来电界面、拒接驱动微信拒接、接听驱动微信接听、真实微信语音是否从手表 HFP 出声。
+- 临时测试设施已清理：导出 `WatchLinkCallPocReceiver` 已移除，`WatchLinkCallPoc` 旧 tag 已统一为
+  `WatchLinkCall`。`WatchLinkCallService` 是正式功能组件，保留。
+- 微信来电检测目前依赖微信在整通通话期间至少保留一条 `category=call` 的通知；若实测发现接听后
+  微信改发非 call 类别通知导致误断，需要把检测扩展到通话中的通知或改为 Hook 微信 VoIP 状态回调。
+  **2026-12-30 真机实测更新**：微信 8.0.69 的 `category=call` 通知（id 41）只存在约 233ms，随后由
+  `channel=reminder_channel_id`、`FLAG_ONGOING_EVENT` 的前台通知（id 40）接管直到通话结束；因此
+  `WechatCallPolicy` 已同时识别 `category=call`、`voip_*` 通道和 ONGOING 的 reminder 通道。
+  Health daemon 在 `onListenerConnected` 后还会打 `HEALTH_PURIFY_NOTIFICATION_LISTENER_CONNECTED process=daemon`。
+
+**Health 原生 VoIP 通道实验结论（2026-12-30，已测，探针默认关闭）**：
+
+- 微信 8.0.69 的微信来电推送在 Health `PhoneService` 的 `IntegratedServicesReceiver.a(Bundle, boolean, boolean)`
+  中会进入特殊 WeChat 分支：原 bundle `category=call, type=3, voip_type=0, incoming_type=-1`。
+  `NotificationPushListener.d` 会设置 `data_extra_send_call_wechat=true`；`IntegratedServicesReceiver.e(Intent)`
+  用它作为 `wechatCall` 参数调用 `a()`。
+- 在 `a()` 中注入 `voip_type=1`、`incoming_type=8`、`reject_button_key` 后，**真机手表立即显示**
+  “`<微信昵称>邀请你语音通话，请前往手机接听`” + **红色拒接按钮**；说明 Health 原生推送能显示昵称并到达手表。
+- 但 Health 17.0.10.330 / 17.0.11.310 的 VoIP 推送代码只有 `reject_button_key`、没有接听按钮字段；
+  `voip_type=1` + `incoming_type=8` 的手表界面明确是“前往手机接听”，只提供拒接。
+- 尝试在 `e(Intent)` 上强制 `data_extra_send_call_wechat=false`、保留 `data_category=call`（含
+  `proceed(Object[])`、`replaceExtras`、反射直接调用已 hook 的 `a(Bundle,false,false)` 三种方式）：
+  手表均**不再显示**该来电，说明当前 Health 的 WeChat 推送依赖 `wechatCall=true` 分支，且该分支会把类别
+  改写为 msg 后按 VoIP 通知下发；无法靠 simple hook 得到绿色接听按钮。
+- 临时探针代码已移除（`HealthWechatTakeover` 保持原微信静默接管逻辑，不影响正式 Telecom/HFP 路径）。
+  结论：Health 17.0.10/17.0.11 的原生 WeChat VoIP 推送是“来电人名称 + 仅拒接”通道；完整的接听+
+  音频要走系统/HFP 或其他系统级集成，单靠 Health hook 当前 APK 不可兼得。
+
 ---
 
 ## 4. 关键设计决策

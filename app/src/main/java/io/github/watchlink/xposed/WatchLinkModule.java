@@ -12,6 +12,7 @@ import io.github.watchlink.BuildConfig;
 import io.github.watchlink.alarm.probe.ProbeLog;
 import io.github.watchlink.alarm.probe.RomFamily;
 import io.github.watchlink.alarm.probe.TargetProfile;
+import io.github.watchlink.call.WechatCallWire;
 import io.github.watchlink.setup.WatchLinkPrefs;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -36,7 +37,9 @@ public final class WatchLinkModule extends XposedModule {
     private volatile AlarmObserverInstaller currentInstaller;
     private volatile HealthDaemonLiveBridge daemonLiveBridge;
     private volatile HealthPurificationBridge purificationBridge;
+    private volatile WechatCallBridge wechatCallBridge;
     private final AtomicBoolean scheduled = new AtomicBoolean();
+    private final AtomicBoolean wechatScheduled = new AtomicBoolean();
 
     @Override public void onModuleLoaded(ModuleLoadedParam param) {
         if (param.isSystemServer()) return;
@@ -64,6 +67,20 @@ public final class WatchLinkModule extends XposedModule {
         // undebuggable — with no record of even being evaluated.
         io.github.watchlink.diagnostics.DiagnosticJournal.installEarly();
         String hostPackage = param.getPackageName();
+        if (Build.VERSION.SDK_INT >= 34
+                && WechatCallWire.WECHAT_PACKAGE.equals(hostPackage)
+                && WechatCallWire.WECHAT_PACKAGE.equals(processName)) {
+            if (!wechatScheduled.compareAndSet(false, true)) return;
+            ApplicationInfo owner = getModuleApplicationInfo();
+            if (owner == null || owner.uid < 0 || !BuildConfig.APPLICATION_ID.equals(owner.packageName)) {
+                ProbeLog.info("ALARM_INSTALL_OWNER_MISMATCH");
+                return;
+            }
+            ProbeLog.info("MODULE_LOADED source=WECHAT api=" + getApiVersion());
+            launchWechatCallBridge(param.getClassLoader(), hostPackage,
+                    param.getApplicationInfo().className, owner.uid);
+            return;
+        }
         TargetProfile profile = TargetProfile.fromPackage(hostPackage);
         ProbeLog.info("PACKAGE_READY source=" + (profile == null ? "AUXILIARY" : profile.name())
                 + " first_package=" + param.isFirstPackage()
@@ -178,6 +195,9 @@ public final class WatchLinkModule extends XposedModule {
 
     @Override public boolean onHotReloading(HotReloadingParam param) {
         if (Build.VERSION.SDK_INT < 34) return false;
+        // WeChat's bridge holds a receiver in the host process and is intentionally not hot-reloaded;
+        // a module update takes effect after WeChat's main process restarts.
+        if (wechatCallBridge != null) return false;
         AlarmObserverInstaller installer = currentInstaller;
         if ((purificationBridge != null && purificationBridge.busy())
                 || (earlyHostCapture != null && earlyHostCapture.busy())
@@ -357,6 +377,36 @@ public final class WatchLinkModule extends XposedModule {
         Thread worker = new Thread(bridge::install, threadName);
         worker.setDaemon(true);
         worker.start();
+    }
+
+    /**
+     * Installs the WeChat main-process bridge once its Application is ready. WeChat has no
+     * TargetProfile (it is an optional call-integration host, not a WatchLink ROM host).
+     */
+    @RequiresApi(34)
+    private void launchWechatCallBridge(ClassLoader loader, String hostPackage,
+                                        String applicationClass, int ownerUid) {
+        Consumer<Application> start = app -> {
+            Context ctx = app != null ? app.getApplicationContext() : currentHostApplication();
+            if (ctx == null) {
+                ProbeLog.info("WECHAT_CALL_BRIDGE_UNAVAILABLE");
+                return;
+            }
+            hostContext = ctx;
+            hostLoader = loader;
+            WechatCallBridge bridge = new WechatCallBridge(loader, ctx, ownerUid);
+            wechatCallBridge = bridge;
+            bridge.install();
+        };
+        try {
+            XposedInterface.HookHandle handle = HostApplicationReady.observe(
+                    this, hostPackage, applicationClass, loader, start);
+            if (handle != null) return;
+        } catch (RuntimeException | LinkageError error) {
+            ProbeLog.failure("WECHAT_CALL_BRIDGE_UNAVAILABLE", error);
+        }
+        ProbeLog.info("WECHAT_APPLICATION_CONTEXT_FALLBACK");
+        start.accept(null);
     }
 
     private static String[] extractSources(ApplicationInfo info) {

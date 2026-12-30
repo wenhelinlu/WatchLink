@@ -1,0 +1,49 @@
+package io.github.watchlink.call;
+
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public final class WechatCallPolicyTest {
+    @Test public void incomingTriggerIsSeparateFromPersistentCarrierAndOutgoingCalls() {
+        assertTrue(WechatCallPolicy.isIncomingCallNotification(
+                "com.tencent.mm", "call", null, true));
+        assertTrue(WechatCallPolicy.isIncomingCallNotification("com.tencent.mm", null,
+                "voip_norify_channel_silent1774327337056", true));
+        assertFalse(WechatCallPolicy.isIncomingCallNotification("com.tencent.mm", null,
+                "reminder_channel_id", true));
+        assertFalse(WechatCallPolicy.isIncomingCallNotification("com.tencent.mm", "msg",
+                "message_channel_id", true));
+        assertFalse(WechatCallPolicy.isIncomingCallNotification("com.other.app", "call", null, true));
+        assertFalse(WechatCallPolicy.isIncomingCallNotification("com.tencent.mm", "call", null, false));
+
+        assertTrue(WechatCallPolicy.isCallCarrierNotification(
+                "com.tencent.mm", "reminder_channel_id", 0x2 | 0x40, true));
+        assertFalse(WechatCallPolicy.isCallCarrierNotification(
+                "com.tencent.mm", "reminder_channel_id", 0, true));
+        assertFalse(WechatCallPolicy.isCallCarrierNotification(
+                "com.other.app", "reminder_channel_id", 0x2, true));
+        assertFalse(WechatCallPolicy.isCallCarrierNotification(
+                "com.tencent.mm", "message_channel_id", 0x2, true));
+    }
+
+    @Test public void callerNameIsExtractedFromCallNotificationTitleOrInvitationText() {
+        // While ringing, the persistent reminder notification carries the nickname as title.
+        assertEquals("测试联系人", WechatCallPolicy.callerName("测试联系人", "语音通话中"));
+        // The brief category=call notification has title "微信" and an invitation sentence.
+        assertEquals("测试联系人", WechatCallPolicy.callerName("微信", "测试联系人邀请你语音通话"));
+        assertEquals("测试联系人", WechatCallPolicy.callerName("微信", "测试联系人邀请你视频通话"));
+        assertEquals("测试群", WechatCallPolicy.callerName("微信", "测试群邀请你语音通话"));
+        assertNull(WechatCallPolicy.callerName("微信", "语音通话中"));
+        assertNull(WechatCallPolicy.callerName("WeChat", null));
+        assertNull(WechatCallPolicy.callerName(null, null));
+    }
+
+    @Test public void callerNameIsBoundedAndControlCharactersAreStripped() {
+        assertEquals("a b", WechatCallPolicy.callerName(" a\nb\u0000 ", "ignored"));
+        String longName = "x".repeat(200);
+        String safe = WechatCallPolicy.callerName(longName, null);
+        assertNotNull(safe);
+        assertEquals(64, safe.length());
+        assertNull(WechatCallPolicy.callerName(" \n\t ", null));
+    }
+}

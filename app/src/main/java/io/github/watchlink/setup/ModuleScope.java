@@ -770,6 +770,15 @@ public final class ModuleScope {
     public static void requestAll(Context owner) {
         List<String> packages = new ArrayList<>(REQUIRED_PACKAGES);
         packages.addAll(OPTIONAL_PACKAGES);
+        // WeChat is an optional call-integration host for the experimental watch voice-call bridge.
+        // Only request it when actually installed; non-WeChat devices must not wait on a missing package.
+        try {
+            owner.getPackageManager().getApplicationInfo(
+                    io.github.watchlink.call.WechatCallWire.WECHAT_PACKAGE, 0);
+            if (!packages.contains(io.github.watchlink.call.WechatCallWire.WECHAT_PACKAGE)) {
+                packages.add(io.github.watchlink.call.WechatCallWire.WECHAT_PACKAGE);
+            }
+        } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException ignored) {}
         requestPackages(owner, packages);
     }
 

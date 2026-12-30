@@ -6,6 +6,8 @@
 
     <!-- ColorOS Clock protects ACTION_SHOW_ALARMS with this normal permission. -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- POC: self-managed Telecom connection for third-party VoIP call proof of concept. -->
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
 
     <!-- On-demand update check against this fork's own GitHub Releases, plus APK installation of
          the downloaded build. Nothing else in the module touches the network. -->
@@ -24,6 +26,7 @@
         <package android:name="com.oplus.pantanal.ums" />
         <package android:name="com.heytap.mydevices" />
         <package android:name="com.tencent.mobileqq" />
+        <package android:name="com.tencent.mm" />
     </queries>
 
     <application
@@ -90,6 +93,25 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <!-- Self-managed Telecom connection for the WeChat voice-call -> watch HFP bridge. -->
+        <service
+            android:name=".call.WatchLinkCallService"
+            android:exported="true"
+            android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.ConnectionService" />
+            </intent-filter>
+        </service>
+        <!-- Health :DaemonService wakes this receiver when WeChat call presence changes. The
+             receiver validates the OS-reported sender UID/package (Huawei Health) and freshness. -->
+        <receiver
+            android:name=".call.WechatCallEventReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="io.github.wenhelinlu.hyperwatchlink.action.WECHAT_CALL_EVENT_V1" />
+            </intent-filter>
+        </receiver>
 
     </application>
 </manifest>

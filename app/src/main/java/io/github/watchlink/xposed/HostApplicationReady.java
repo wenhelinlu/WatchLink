@@ -53,12 +53,23 @@ final class HostApplicationReady {
     }
 
     static Method onCreate(Class<?> type, ClassLoader loader) throws NoSuchMethodException {
-        if (type == Application.class || type.getClassLoader() != loader || !Application.class.isAssignableFrom(type))
-            return null;
-        Method method = type.getDeclaredMethod("onCreate");
-        int flags = method.getModifiers();
-        return Modifier.isPublic(flags) && !Modifier.isStatic(flags) && !Modifier.isAbstract(flags)
-                && !Modifier.isNative(flags) && method.getReturnType() == void.class ? method : null;
+        // Some hosts inherit Application.onCreate from a framework/superclass instead of declaring it
+        // directly. WeChat 8.0.69's com.tencent.mm.app.Application extends TinkerApplication, which
+        // declares onCreate. Walk the same-loader superclass chain up to android.app.Application.
+        for (Class<?> current = type; current != null && current != Application.class;
+             current = current.getSuperclass()) {
+            if (current.getClassLoader() != loader || !Application.class.isAssignableFrom(current)) continue;
+            Method method;
+            try {
+                method = current.getDeclaredMethod("onCreate");
+            } catch (NoSuchMethodException inheritedOnly) {
+                continue;
+            }
+            int flags = method.getModifiers();
+            return Modifier.isPublic(flags) && !Modifier.isStatic(flags) && !Modifier.isAbstract(flags)
+                    && !Modifier.isNative(flags) && method.getReturnType() == void.class ? method : null;
+        }
+        return null;
     }
 
     private HostApplicationReady() {}
