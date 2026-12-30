@@ -68,6 +68,12 @@ public final class DiagnosticEventsTest {
                 DiagnosticEvents.event("WECHAT_CALL_META state=ENDED result=FAILED number=private"));
         assertEquals("WECHAT_CALL_META_FAILED type=InvocationTargetException",
                 DiagnosticEvents.event("WECHAT_CALL_META_FAILED type=InvocationTargetException message=private"));
+        assertEquals("WECHAT_CALL_LOCK_GUARD result=APPLIED",
+                DiagnosticEvents.event("WECHAT_CALL_LOCK_GUARD result=APPLIED activity=private"));
+        assertEquals("WECHAT_CALL_LOCK_GUARD result=FAILED",
+                DiagnosticEvents.event("WECHAT_CALL_LOCK_GUARD result=FAILED"));
+        assertEquals("WECHAT_CALL_LOCK_GUARD_FAILED type=RuntimeException",
+                DiagnosticEvents.event("WECHAT_CALL_LOCK_GUARD_FAILED type=RuntimeException message=private"));
     }
 
     @Test public void hyperOsTimerFieldsSurviveAllowlistWithoutPrivateData() {

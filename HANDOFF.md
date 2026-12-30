@@ -17,7 +17,7 @@
 | applicationId | `io.github.maimaiguanfan.watchlink` → **`io.github.wenhelinlu.hyperwatchlink`** |
 | Java 包名 namespace | `io.github.watchlink`（**未改**，只改 applicationId） |
 | 应用显示名 | HyperWatchLink |
-| 当前版本 | `0.82.3` / versionCode `178` |
+| 当前版本 | `0.82.4` / versionCode `179` |
 | 签名 | `release.jks`（别名 `nerdcontrol`），SHA-256 `dfb9422f...39333b47` |
 | 密钥位置 | `D:\Work\AndroidStudioProjects\NerdControl-release\`（**仓库外，需备份**） |
 
@@ -698,7 +698,7 @@ HFP 回传到 `Connection` 的 `onAnswer()` / `onReject()` / `onDisconnect()`，
     （`msgType = 1 / 13 / 12`，`sendCommand(..., 3)`），并在 `PhoneListManager` 上安装 fail-open 的
     60s 空来电包抑制 Hook（`health.wechat.call.suppress_empty_ring`）。
 - **诊断与单测**：`DiagnosticEvents` 新增 `WECHAT_CALL_META_READY/UNAVAILABLE`、`WECHAT_CALL_META`、
-  `WECHAT_CALL_META_FAILED` 及 `state=ANSWERED` 白名单；单测基线提升至 **653 tests / 0 failures**。
+  `WECHAT_CALL_META_FAILED` 及 `state=ANSWERED` 白名单；单测基线提升至 **654 tests / 0 failures**。
 - **WATCH 5 固件实测规则（4 轮真机验证）**：
   1. `textType=5`（黄页）和 `textType=6`（标记）都会在第一行覆盖 `textType=1`（联系人昵称）。
   2. `13912345678` 会触发手表归属地数据库显示（`江苏常州 移动`）；改用 `"00000000"` 可避免。
@@ -706,10 +706,26 @@ HFP 回传到 `Connection` 的 `onAnswer()` / `onReject()` / `onDisconnect()`，
      `health.wechat.call.suppress_empty_ring` 抑制。
   4. **`textType=7` 必须与 HFP `CALL_ADDRESS`（`"00000000"`）严格一致**；将 `textType=7` 改为
      `"微信语音"` 后，约 1s 后 HFP 连接时手表会丢弃 BLE 昵称并回退显示 `"00000000"`。
-- **当前已安装状态（2026-12-30）**：`MsgText(1, "<昵称> · 微信语音")` + `MsgText(7, "00000000")`，
-  已以 `0.82.3 / 178` 签名 Release APK 安装至 `192.168.8.100:5555`（**未升级版本号、未推送**），
-  待下次继续真机验证第一行显示效果与截断情况。
+- **当前已发布状态（2026-12-30）**：`MsgText(1, "<昵称> 💬")`（`CALLER_BADGE = "\uD83D\uDCAC"`）+
+  `MsgText(7, "00000000")`，WATCH 5 实测 Emoji 正常渲染，随 `0.82.4 / 179` 发布。
 - **TLV 17 实验结论（已否决）**：`NotifySendData.buildCommand` 第 5 参传入 `"com.tencent.mm"`（TLV 17）后，WATCH 5 仍不显示微信图标，且在手表拒接/挂断后手表会持续震动（`msgType=12` 的 `packageName=null` 无法匹配停止带包名的 `msgType=1` 震动状态机）；已回退为 `null`。
+
+### 3.24 锁屏手表接听防误触（WechatCallBridge）
+
+- **方案（纯公开 Android API）**：在 `WechatCallBridge`（微信主进程）内，仅当收到 `CMD_ACCEPT` 且
+  `KeyguardManager.isKeyguardLocked() || !PowerManager.isInteractive()` 时开启 6s 保护窗口；
+  通过 `Application.ActivityLifecycleCallbacks` 监听 `com.tencent.mm.plugin.voip.ui.*Activity`
+  （如 `VideoActivity`），在 `onActivityPostCreated` / `onActivityPostResumed` 中调用
+  `setTurnScreenOn(false)`、`setShowWhenLocked(false)`，并清除
+  `FLAG_SHOW_WHEN_LOCKED | FLAG_TURN_SCREEN_ON | FLAG_KEEP_SCREEN_ON | FLAG_DISMISS_KEYGUARD`；
+  随后延时 `250ms`（若通话页已存在则兜底 `400ms`）调用 `moveTaskToBack(true)`，确保
+  `VoipNewForegroundService` 先正常拉起后再将通话页退回锁屏后方；手机解锁、拒接、挂断或退回成功后
+  立即解除保护窗口。
+- **诊断与验证**：`DiagnosticEvents` 新增 `WECHAT_CALL_LOCK_GUARD` 与
+  `WECHAT_CALL_LOCK_GUARD_FAILED`；单测基线 **654 tests / 0 failures**。
+  真机实测（Redmi K90 Pro Max，2026-12-30）：`WECHAT_CALL_LOCK_GUARD result=APPLIED`，
+  锁屏不暴露通话按钮且手表音频/挂断均正常。注意：`WechatCallBridge` 不参与热重载，
+  涉及该文件的模块更新后需重启微信主进程。
 
 ---
 

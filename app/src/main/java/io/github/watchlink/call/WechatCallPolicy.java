@@ -5,6 +5,7 @@ public final class WechatCallPolicy {
     private static final String CALL_CATEGORY = "call";
     private static final String REMINDER_CHANNEL = "reminder_channel_id";
     private static final String VOIP_CHANNEL_PREFIX = "voip_";
+    private static final String VOIP_ACTIVITY_PREFIX = "com.tencent.mm.plugin.voip.ui.";
     // Notification.FLAG_ONGOING_EVENT (android.app.Notification).
     private static final int FLAG_ONGOING_EVENT = 0x00000002;
     private static final int MAX_CALLER_CHARS = 64;
@@ -80,5 +81,22 @@ public final class WechatCallPolicy {
         }
         String result = clean.toString().trim();
         return result.isEmpty() ? null : result;
+    }
+
+    /** Matches WeChat's full-screen VoIP call UI activities (e.g. VideoActivity). */
+    public static boolean isVoipActivityName(String className) {
+        return className != null
+                && className.startsWith(VOIP_ACTIVITY_PREFIX)
+                && className.endsWith("Activity");
+    }
+
+    /** Suppresses lock-screen VoIP UI only when the watch accepted while the phone was locked/asleep. */
+    public static boolean shouldSuppressOnWatchAccept(boolean keyguardLocked, boolean interactive) {
+        return keyguardLocked || !interactive;
+    }
+
+    /** Checks whether an activity transition still falls inside the armed watch-accept window. */
+    public static boolean isWithinSuppressWindow(long nowElapsed, long untilElapsed) {
+        return untilElapsed > 0L && nowElapsed <= untilElapsed;
     }
 }

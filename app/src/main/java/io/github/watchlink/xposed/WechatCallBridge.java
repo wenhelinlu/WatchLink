@@ -1,14 +1,26 @@
 package io.github.watchlink.xposed;
 
+import android.app.Activity;
+import android.app.Application;
+import android.app.KeyguardManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
 import android.util.Log;
+import android.view.Window;
+import android.view.WindowManager;
 import androidx.annotation.RequiresApi;
 import io.github.watchlink.BuildConfig;
 import io.github.watchlink.alarm.probe.ProbeLog;
+import io.github.watchlink.call.WechatCallPolicy;
 import io.github.watchlink.call.WechatCallWire;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -26,23 +38,35 @@ import java.lang.reflect.Modifier;
  * same event from inside WeChat reuses its supported Bluetooth quick-answer path without touching
  * its UI or audio stack.</p>
  *
+ * <p>When the watch answers while the phone is locked or asleep, this bridge also arms a short
+ * lock-screen touch guard using public Android Activity/Window APIs so WeChat's VoIP screen does
+ * not stay exposed above the lock screen.</p>
+ *
  * <p>The receiver is exported only to callers holding the module's signature permission and also
  * verifies the OS-supplied sender UID/package against the installed owner module.</p>
  */
 @RequiresApi(34)
 final class WechatCallBridge {
     private static final String EVENT_CLASS = "com.tencent.mm.autogen.events.ShortcutVoipControllerEvent";
+    private static final long LOCK_SUPPRESS_WINDOW_MS = 6_000L;
+    private static final long MOVE_BACK_DELAY_MS = 250L;
+    private static final long EXISTING_ACTIVITY_MOVE_BACK_DELAY_MS = 400L;
 
     private final Context host;
     private final ClassLoader loader;
     private final int ownerUid;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private Constructor<?> eventConstructor;
     private Field eventPayload;
     private Field operation;
     private Method publish;
     private Field shortcutReady;
     private BroadcastReceiver receiver;
+    private Application.ActivityLifecycleCallbacks lifecycleCallbacks;
     private volatile boolean installed;
+    private volatile long suppressLockUiUntilElapsed;
+    private volatile WeakReference<Activity> currentVoipActivity = new WeakReference<>(null);
+    private Runnable pendingMoveBack;
 
     WechatCallBridge(ClassLoader loader, Context host, int ownerUid) {
         this.loader = loader;
@@ -89,18 +113,30 @@ final class WechatCallBridge {
                         ProbeLog.info("WECHAT_CALL_BRIDGE_REJECTED reason=MALFORMED");
                         return;
                     }
+                    boolean accept = WechatCallWire.CMD_ACCEPT.equals(command);
+                    boolean armed = false;
+                    if (accept) {
+                        armed = armLockSuppressionIfLocked();
+                    } else {
+                        disarmLockSuppression();
+                    }
                     try {
                         shortcutReady.setBoolean(null, true);
                         Object event = eventConstructor.newInstance();
                         Object payload = eventPayload.get(event);
                         operation.setInt(payload, operationValue);
                         Object accepted = publish.invoke(event);
+                        if (armed) {
+                            scheduleMoveTaskToBack(null, EXISTING_ACTIVITY_MOVE_BACK_DELAY_MS);
+                        }
                         ProbeLog.info("WECHAT_CALL_COMMAND cmd=" + command + " result=PUBLISHED");
                         Log.i("WatchLink", "WECHAT_CALL_COMMAND cmd=" + command + " published=" + accepted);
                     } catch (InvocationTargetException error) {
+                        if (armed) disarmLockSuppression();
                         ProbeLog.failure("WECHAT_CALL_COMMAND_FAILED", error);
                         Log.w("WatchLink", "WECHAT_CALL_COMMAND_FAILED cmd=" + command, error);
                     } catch (ReflectiveOperationException | RuntimeException error) {
+                        if (armed) disarmLockSuppression();
                         ProbeLog.failure("WECHAT_CALL_COMMAND_FAILED", error);
                         Log.w("WatchLink", "WECHAT_CALL_COMMAND_FAILED cmd=" + command, error);
                     }
@@ -110,6 +146,50 @@ final class WechatCallBridge {
             host.registerReceiver(candidate, filter, WechatCallWire.PERMISSION, null,
                     Context.RECEIVER_EXPORTED);
             receiver = candidate;
+            if (host instanceof Application app) {
+                Application.ActivityLifecycleCallbacks callbacks = new Application.ActivityLifecycleCallbacks() {
+                    @Override public void onActivityCreated(Activity activity, Bundle savedInstanceState) {
+                        trackVoipActivity(activity);
+                    }
+
+                    @Override public void onActivityPostCreated(Activity activity, Bundle savedInstanceState) {
+                        if (isVoipActivity(activity)) {
+                            suppressVoipActivity(activity, false);
+                        }
+                    }
+
+                    @Override public void onActivityStarted(Activity activity) {
+                        trackVoipActivity(activity);
+                    }
+
+                    @Override public void onActivityResumed(Activity activity) {
+                        trackVoipActivity(activity);
+                    }
+
+                    @Override public void onActivityPostResumed(Activity activity) {
+                        if (isVoipActivity(activity)) {
+                            suppressVoipActivity(activity, false);
+                            if (isLockSuppressionActive()) {
+                                scheduleMoveTaskToBack(activity, MOVE_BACK_DELAY_MS);
+                            }
+                        }
+                    }
+
+                    @Override public void onActivityPaused(Activity activity) {}
+
+                    @Override public void onActivityStopped(Activity activity) {}
+
+                    @Override public void onActivitySaveInstanceState(Activity activity, Bundle outState) {}
+
+                    @Override public void onActivityDestroyed(Activity activity) {
+                        if (activity != null && currentVoipActivity.get() == activity) {
+                            currentVoipActivity = new WeakReference<>(null);
+                        }
+                    }
+                };
+                app.registerActivityLifecycleCallbacks(callbacks);
+                lifecycleCallbacks = callbacks;
+            }
             installed = true;
             ProbeLog.info("WECHAT_CALL_BRIDGE_READY");
             Log.i("WatchLink", "WECHAT_CALL_BRIDGE_READY");
@@ -117,6 +197,90 @@ final class WechatCallBridge {
             installed = false;
             ProbeLog.failure("WECHAT_CALL_BRIDGE_UNAVAILABLE", error);
             Log.w("WatchLink", "WECHAT_CALL_BRIDGE_UNAVAILABLE", error);
+        }
+    }
+
+    private void trackVoipActivity(Activity activity) {
+        if (isVoipActivity(activity)) {
+            currentVoipActivity = new WeakReference<>(activity);
+        }
+    }
+
+    private static boolean isVoipActivity(Activity activity) {
+        return activity != null && WechatCallPolicy.isVoipActivityName(activity.getClass().getName());
+    }
+
+    private boolean armLockSuppressionIfLocked() {
+        KeyguardManager km = host.getSystemService(KeyguardManager.class);
+        PowerManager pm = host.getSystemService(PowerManager.class);
+        boolean keyguardLocked = km != null && km.isKeyguardLocked();
+        boolean interactive = pm == null || pm.isInteractive();
+        if (WechatCallPolicy.shouldSuppressOnWatchAccept(keyguardLocked, interactive)) {
+            suppressLockUiUntilElapsed = SystemClock.elapsedRealtime() + LOCK_SUPPRESS_WINDOW_MS;
+            return true;
+        }
+        disarmLockSuppression();
+        return false;
+    }
+
+    private void disarmLockSuppression() {
+        suppressLockUiUntilElapsed = 0L;
+        mainHandler.post(() -> {
+            if (pendingMoveBack != null) {
+                mainHandler.removeCallbacks(pendingMoveBack);
+                pendingMoveBack = null;
+            }
+        });
+    }
+
+    private boolean isLockSuppressionActive() {
+        if (!WechatCallPolicy.isWithinSuppressWindow(SystemClock.elapsedRealtime(), suppressLockUiUntilElapsed)) {
+            return false;
+        }
+        KeyguardManager km = host.getSystemService(KeyguardManager.class);
+        return km == null || km.isKeyguardLocked();
+    }
+
+    private void scheduleMoveTaskToBack(Activity target, long delayMs) {
+        WeakReference<Activity> ref = target == null ? null : new WeakReference<>(target);
+        mainHandler.post(() -> {
+            if (pendingMoveBack != null) {
+                mainHandler.removeCallbacks(pendingMoveBack);
+            }
+            Runnable task = () -> {
+                pendingMoveBack = null;
+                Activity act = ref != null ? ref.get() : currentVoipActivity.get();
+                suppressVoipActivity(act, true);
+            };
+            pendingMoveBack = task;
+            mainHandler.postDelayed(task, delayMs);
+        });
+    }
+
+    @SuppressWarnings("deprecation")
+    private void suppressVoipActivity(Activity activity, boolean moveToBack) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed() || !isLockSuppressionActive()) {
+            return;
+        }
+        try {
+            activity.setTurnScreenOn(false);
+            activity.setShowWhenLocked(false);
+            Window window = activity.getWindow();
+            if (window != null) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                        | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                        | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                        | WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
+            }
+            if (moveToBack) {
+                boolean moved = activity.moveTaskToBack(true);
+                if (moved) {
+                    suppressLockUiUntilElapsed = 0L;
+                }
+                ProbeLog.info("WECHAT_CALL_LOCK_GUARD result=" + (moved ? "APPLIED" : "FAILED"));
+            }
+        } catch (RuntimeException error) {
+            ProbeLog.failure("WECHAT_CALL_LOCK_GUARD_FAILED", error);
         }
     }
 
@@ -128,6 +292,13 @@ final class WechatCallBridge {
 
     void close() {
         installed = false;
+        disarmLockSuppression();
+        currentVoipActivity = new WeakReference<>(null);
+        Application.ActivityLifecycleCallbacks callbacks = lifecycleCallbacks;
+        lifecycleCallbacks = null;
+        if (callbacks != null && host instanceof Application app) {
+            try { app.unregisterActivityLifecycleCallbacks(callbacks); } catch (RuntimeException ignored) {}
+        }
         BroadcastReceiver old = receiver;
         receiver = null;
         if (old != null) {

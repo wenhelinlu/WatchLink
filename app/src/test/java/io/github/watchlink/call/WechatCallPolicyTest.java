@@ -54,4 +54,21 @@ public final class WechatCallPolicyTest {
         assertEquals("李四", WechatCallPolicy.callerName("李四", "语音通话中", "张三", "群聊名称"));
         assertNull(WechatCallPolicy.callerName("微信", "语音通话中", "微信", "WeChat"));
     }
+
+    @Test public void lockGuardMatchesOnlyWechatVoipActivitiesAndLockedAcceptWindows() {
+        assertTrue(WechatCallPolicy.isVoipActivityName("com.tencent.mm.plugin.voip.ui.VideoActivity"));
+        assertFalse(WechatCallPolicy.isVoipActivityName("com.tencent.mm.ui.LauncherUI"));
+        assertFalse(WechatCallPolicy.isVoipActivityName("com.tencent.mm.plugin.voip.ui.Helper"));
+        assertFalse(WechatCallPolicy.isVoipActivityName(null));
+
+        assertTrue(WechatCallPolicy.shouldSuppressOnWatchAccept(true, true));
+        assertTrue(WechatCallPolicy.shouldSuppressOnWatchAccept(true, false));
+        assertTrue(WechatCallPolicy.shouldSuppressOnWatchAccept(false, false));
+        assertFalse(WechatCallPolicy.shouldSuppressOnWatchAccept(false, true));
+
+        assertTrue(WechatCallPolicy.isWithinSuppressWindow(100L, 100L));
+        assertTrue(WechatCallPolicy.isWithinSuppressWindow(99L, 100L));
+        assertFalse(WechatCallPolicy.isWithinSuppressWindow(101L, 100L));
+        assertFalse(WechatCallPolicy.isWithinSuppressWindow(100L, 0L));
+    }
 }

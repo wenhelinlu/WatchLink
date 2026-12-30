@@ -34,6 +34,7 @@ final class HealthWechatCallBridge {
     private static final String PHONE_LIST_MANAGER_CLASS =
             "com.huawei.hwdevice.phoneprocess.mgr.telephony.PhoneListManager";
     private static final String DEFAULT_LABEL = "微信语音";
+    private static final String CALLER_BADGE = "\uD83D\uDCAC"; // 💬
     private static final long ACTIVE_CALL_WINDOW_MS = 60_000L;
     private static final int MSG_TYPE_INCOMING = 1;
     private static final int MSG_TYPE_IDLE = 12;
@@ -180,7 +181,7 @@ final class HealthWechatCallBridge {
                 String display = WechatCallPolicy.sanitize(caller);
                 String headline = (display == null || DEFAULT_LABEL.equals(display))
                         ? DEFAULT_LABEL
-                        : (display + " · " + DEFAULT_LABEL);
+                        : (display + " " + CALLER_BADGE);
                 // Empirically verified on WATCH 5:
                 // 1. textType=5 and textType=6 override textType=1 on line 1, so only 1 and 7 are sent.
                 // 2. textType=7 must match Telecom HFP's CALL_ADDRESS ("00000000") verbatim, or WATCH 5
