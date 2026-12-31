@@ -709,6 +709,7 @@ HFP 回传到 `Connection` 的 `onAnswer()` / `onReject()` / `onDisconnect()`，
 - **当前已发布状态（2026-12-30）**：`MsgText(1, "<昵称> 💬")`（`CALLER_BADGE = "\uD83D\uDCAC"`）+
   `MsgText(7, "00000000")`，WATCH 5 实测 Emoji 正常渲染，随 `0.82.4 / 179` 发布。
 - **TLV 17 实验结论（已否决）**：`NotifySendData.buildCommand` 第 5 参传入 `"com.tencent.mm"`（TLV 17）后，WATCH 5 仍不显示微信图标，且在手表拒接/挂断后手表会持续震动（`msgType=12` 的 `packageName=null` 无法匹配停止带包名的 `msgType=1` 震动状态机）；已回退为 `null`。
+- **HFP 号码实验结论（已否决，2026-12-31）**：分别测试方案 1（`address = null` + `PRESENTATION_UNKNOWN` → `BluetoothInCallService` 发 `type=-1`）与方案 2A（`"WeChat"`），HyperOS `HeadsetStateMachine` 均会将非纯数字或空 VoIP 号码强行改写为 `10000000`，导致 WATCH 5 静默丢弃整通来电不提醒；确认必须保留 `"00000000"`。
 
 ### 3.24 锁屏手表接听防误触（WechatCallBridge）
 
