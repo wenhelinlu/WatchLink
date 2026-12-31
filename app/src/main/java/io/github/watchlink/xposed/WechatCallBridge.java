@@ -66,6 +66,7 @@ final class WechatCallBridge {
     private volatile boolean installed;
     private volatile long suppressLockUiUntilElapsed;
     private volatile WeakReference<Activity> currentVoipActivity = new WeakReference<>(null);
+    private volatile WeakReference<Activity> keepScreenOnClearedActivity = new WeakReference<>(null);
     private Runnable pendingMoveBack;
 
     WechatCallBridge(ClassLoader loader, Context host, int ownerUid) {
@@ -168,9 +169,11 @@ final class WechatCallBridge {
 
                     @Override public void onActivityPostResumed(Activity activity) {
                         if (isVoipActivity(activity)) {
-                            suppressVoipActivity(activity, false);
                             if (isLockSuppressionActive()) {
+                                suppressVoipActivity(activity, false);
                                 scheduleMoveTaskToBack(activity, MOVE_BACK_DELAY_MS);
+                            } else {
+                                restoreKeepScreenOnIfUnlocked(activity);
                             }
                         }
                     }
@@ -184,6 +187,9 @@ final class WechatCallBridge {
                     @Override public void onActivityDestroyed(Activity activity) {
                         if (activity != null && currentVoipActivity.get() == activity) {
                             currentVoipActivity = new WeakReference<>(null);
+                        }
+                        if (activity != null && keepScreenOnClearedActivity.get() == activity) {
+                            keepScreenOnClearedActivity = new WeakReference<>(null);
                         }
                     }
                 };
@@ -210,12 +216,16 @@ final class WechatCallBridge {
         return activity != null && WechatCallPolicy.isVoipActivityName(activity.getClass().getName());
     }
 
-    private boolean armLockSuppressionIfLocked() {
+    private boolean isLockOrAsleep() {
         KeyguardManager km = host.getSystemService(KeyguardManager.class);
         PowerManager pm = host.getSystemService(PowerManager.class);
         boolean keyguardLocked = km != null && km.isKeyguardLocked();
         boolean interactive = pm == null || pm.isInteractive();
-        if (WechatCallPolicy.shouldSuppressOnWatchAccept(keyguardLocked, interactive)) {
+        return WechatCallPolicy.shouldSuppressOnWatchAccept(keyguardLocked, interactive);
+    }
+
+    private boolean armLockSuppressionIfLocked() {
+        if (isLockOrAsleep()) {
             suppressLockUiUntilElapsed = SystemClock.elapsedRealtime() + LOCK_SUPPRESS_WINDOW_MS;
             return true;
         }
@@ -234,11 +244,12 @@ final class WechatCallBridge {
     }
 
     private boolean isLockSuppressionActive() {
-        if (!WechatCallPolicy.isWithinSuppressWindow(SystemClock.elapsedRealtime(), suppressLockUiUntilElapsed)) {
-            return false;
-        }
         KeyguardManager km = host.getSystemService(KeyguardManager.class);
-        return km == null || km.isKeyguardLocked();
+        PowerManager pm = host.getSystemService(PowerManager.class);
+        boolean keyguardLocked = km != null && km.isKeyguardLocked();
+        boolean interactive = pm == null || pm.isInteractive();
+        return WechatCallPolicy.isLockSuppressionActive(
+                SystemClock.elapsedRealtime(), suppressLockUiUntilElapsed, keyguardLocked, interactive);
     }
 
     private void scheduleMoveTaskToBack(Activity target, long delayMs) {
@@ -267,6 +278,9 @@ final class WechatCallBridge {
             activity.setShowWhenLocked(false);
             Window window = activity.getWindow();
             if (window != null) {
+                if ((window.getAttributes().flags & WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0) {
+                    keepScreenOnClearedActivity = new WeakReference<>(activity);
+                }
                 window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
                         | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
                         | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
@@ -284,6 +298,22 @@ final class WechatCallBridge {
         }
     }
 
+    private void restoreKeepScreenOnIfUnlocked(Activity activity) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()
+                || keepScreenOnClearedActivity.get() != activity || isLockOrAsleep()) {
+            return;
+        }
+        keepScreenOnClearedActivity = new WeakReference<>(null);
+        try {
+            Window window = activity.getWindow();
+            if (window != null) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
+        } catch (RuntimeException ignored) {
+            // Best-effort restoration when returning to the call UI after unlocking.
+        }
+    }
+
     private static int operationFor(String command) {
         if (WechatCallWire.CMD_ACCEPT.equals(command)) return 1;
         if (WechatCallWire.CMD_REJECT.equals(command) || WechatCallWire.CMD_HANGUP.equals(command)) return 2;
@@ -294,6 +324,7 @@ final class WechatCallBridge {
         installed = false;
         disarmLockSuppression();
         currentVoipActivity = new WeakReference<>(null);
+        keepScreenOnClearedActivity = new WeakReference<>(null);
         Application.ActivityLifecycleCallbacks callbacks = lifecycleCallbacks;
         lifecycleCallbacks = null;
         if (callbacks != null && host instanceof Application app) {

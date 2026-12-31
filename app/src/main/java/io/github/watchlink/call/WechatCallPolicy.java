@@ -99,4 +99,14 @@ public final class WechatCallPolicy {
     public static boolean isWithinSuppressWindow(long nowElapsed, long untilElapsed) {
         return untilElapsed > 0L && nowElapsed <= untilElapsed;
     }
+
+    /**
+     * Evaluates whether lock-screen VoIP UI suppression is currently active: the watch-accept
+     * window must still be open and the phone must still be locked or non-interactive.
+     */
+    public static boolean isLockSuppressionActive(long nowElapsed, long untilElapsed,
+                                                  boolean keyguardLocked, boolean interactive) {
+        return isWithinSuppressWindow(nowElapsed, untilElapsed)
+                && shouldSuppressOnWatchAccept(keyguardLocked, interactive);
+    }
 }

@@ -54,6 +54,7 @@ public final class WatchLinkCallService extends ConnectionService {
     public void onCreateIncomingConnectionFailed(PhoneAccountHandle connectionManagerPhoneAccount,
                                                ConnectionRequest request) {
         Log.w(TAG, "onCreateIncomingConnectionFailed request=" + request);
+        WatchLinkCallHub.onIncomingConnectionFailed(this);
     }
 
     /** Self-managed incoming connection; watch/HFP answer/reject/hangup drive both Telecom and WeChat. */
@@ -113,6 +114,7 @@ public final class WatchLinkCallService extends ConnectionService {
         @Override public void onAbort() {
             Log.i(TAG, "CONN onAbort state=" + getState());
             endLocally(DisconnectCause.CANCELED);
+            WatchLinkCallHub.onConnectionAborted(appContext, this);
         }
 
         void disconnectQuietly(int cause) {

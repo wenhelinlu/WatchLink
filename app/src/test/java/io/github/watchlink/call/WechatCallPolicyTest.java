@@ -70,5 +70,14 @@ public final class WechatCallPolicyTest {
         assertTrue(WechatCallPolicy.isWithinSuppressWindow(99L, 100L));
         assertFalse(WechatCallPolicy.isWithinSuppressWindow(101L, 100L));
         assertFalse(WechatCallPolicy.isWithinSuppressWindow(100L, 0L));
+
+        assertTrue(WechatCallPolicy.isLockSuppressionActive(100L, 200L, true, true));
+        assertTrue(WechatCallPolicy.isLockSuppressionActive(100L, 200L, true, false));
+        // Screen off without keyguard lock must stay active during the armed window.
+        assertTrue(WechatCallPolicy.isLockSuppressionActive(100L, 200L, false, false));
+        // Unlocking (unlocked + interactive) immediately disables suppression.
+        assertFalse(WechatCallPolicy.isLockSuppressionActive(100L, 200L, false, true));
+        assertFalse(WechatCallPolicy.isLockSuppressionActive(201L, 200L, true, false));
+        assertFalse(WechatCallPolicy.isLockSuppressionActive(100L, 0L, true, false));
     }
 }

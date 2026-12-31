@@ -2,7 +2,7 @@
 
 交接文档。记录已完成的工作、踩过的坑与经验，供新对话快速接手。
 
-最后更新：2026-12-30
+最后更新：2026-12-31
 
 ---
 
@@ -17,7 +17,7 @@
 | applicationId | `io.github.maimaiguanfan.watchlink` → **`io.github.wenhelinlu.hyperwatchlink`** |
 | Java 包名 namespace | `io.github.watchlink`（**未改**，只改 applicationId） |
 | 应用显示名 | HyperWatchLink |
-| 当前版本 | `0.82.4` / versionCode `179` |
+| 当前版本 | `0.82.5` / versionCode `180` |
 | 签名 | `release.jks`（别名 `nerdcontrol`），SHA-256 `dfb9422f...39333b47` |
 | 密钥位置 | `D:\Work\AndroidStudioProjects\NerdControl-release\`（**仓库外，需备份**） |
 
@@ -698,7 +698,7 @@ HFP 回传到 `Connection` 的 `onAnswer()` / `onReject()` / `onDisconnect()`，
     （`msgType = 1 / 13 / 12`，`sendCommand(..., 3)`），并在 `PhoneListManager` 上安装 fail-open 的
     60s 空来电包抑制 Hook（`health.wechat.call.suppress_empty_ring`）。
 - **诊断与单测**：`DiagnosticEvents` 新增 `WECHAT_CALL_META_READY/UNAVAILABLE`、`WECHAT_CALL_META`、
-  `WECHAT_CALL_META_FAILED` 及 `state=ANSWERED` 白名单；单测基线提升至 **654 tests / 0 failures**。
+  `WECHAT_CALL_META_FAILED` 及 `state=ANSWERED` 白名单；单测基线提升至 **658 tests / 0 failures**。
 - **WATCH 5 固件实测规则（4 轮真机验证）**：
   1. `textType=5`（黄页）和 `textType=6`（标记）都会在第一行覆盖 `textType=1`（联系人昵称）。
   2. `13912345678` 会触发手表归属地数据库显示（`江苏常州 移动`）；改用 `"00000000"` 可避免。
@@ -723,10 +723,18 @@ HFP 回传到 `Connection` 的 `onAnswer()` / `onReject()` / `onDisconnect()`，
   `VoipNewForegroundService` 先正常拉起后再将通话页退回锁屏后方；手机解锁、拒接、挂断或退回成功后
   立即解除保护窗口。
 - **诊断与验证**：`DiagnosticEvents` 新增 `WECHAT_CALL_LOCK_GUARD` 与
-  `WECHAT_CALL_LOCK_GUARD_FAILED`；单测基线 **654 tests / 0 failures**。
+  `WECHAT_CALL_LOCK_GUARD_FAILED`；单测基线 **658 tests / 0 failures**。
   真机实测（Redmi K90 Pro Max，2026-12-30）：`WECHAT_CALL_LOCK_GUARD result=APPLIED`，
   锁屏不暴露通话按钮且手表音频/挂断均正常。注意：`WechatCallBridge` 不参与热重载，
   涉及该文件的模块更新后需重启微信主进程。
+- **0.82.5 加固修复（2026-12-31）**：
+  - `WechatCallPolicy.isLockSuppressionActive` + `WechatCallBridge` 统一使用
+    `keyguardLocked || !interactive` 判定锁屏/息屏保护（修复息屏未上锁时保护不生效），并在解锁且亮屏
+    返回 `VideoActivity` 时 best-effort 恢复曾清除的 `FLAG_KEEP_SCREEN_ON`。
+  - 新增纯 Java `HealthCallMetaTracker` 并在 `WatchLinkCallHub` / `WatchLinkCallService` 的
+    `onWechatEnded`（含 `current == null`）、`onAbort`、`onCreateIncomingConnectionFailed` 上统一
+    执行单次 `STATE_ENDED` 兜底清理（真机实测拒接/挂断后无重复 `ENDED`）。
+  - 刻意跳过无回执的 `STATE_RINGING` 广播盲目重试，避免向手表重复下发 `msgType=1` 触发二次震动。
 
 ---
 
