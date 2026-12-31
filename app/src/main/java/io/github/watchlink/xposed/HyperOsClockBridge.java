@@ -1,6 +1,7 @@
 package io.github.watchlink.xposed;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.SystemClock;
 import androidx.annotation.RequiresApi;
@@ -130,6 +131,7 @@ final class HyperOsClockBridge implements ClockDailyAlarms.ClockDeliveryTarget {
 
     /** Mi Clock's snooze-interval preference key, in minutes, stored as a String. */
     private static final String SNOOZE_DURATION = "snooze_duration";
+    private static final String ACTION_ALERT_UI_DISMISS = "com.android.deskclock.ALERT_UI_DISMISS";
 
     /**
      * Snooze delay advertised to Huawei Health.
@@ -266,6 +268,7 @@ final class HyperOsClockBridge implements ClockDailyAlarms.ClockDeliveryTarget {
                 if (!snooze || !snoozeApplied(ring)) throw tail;
                 ProbeLog.info("HYPEROS_CLOCK_SNOOZE_TAIL_IGNORED");
             }
+            finishAlertUi(app);
             ProbeLog.info("HYPEROS_CLOCK_ACTION_APPLIED operation=" + command.action());
             pipeline.actionResult(command, "APPLIED");
             // Both transitions end this ring. A snooze re-fires later through handleAlarm and is
@@ -274,6 +277,31 @@ final class HyperOsClockBridge implements ClockDailyAlarms.ClockDeliveryTarget {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             ProbeLog.failure("HYPEROS_CLOCK_ACTION_FAILED", unavailable);
             pipeline.actionResult(command, "REJECTED");
+        }
+    }
+
+    /**
+     * Closes Xiaomi Clock's {@code AlarmAlertFullScreenActivity} after a watch-initiated dismiss
+     * or snooze. {@code AlarmHelper.dismissAlarm}/{@code snoozeAlarm} stop audio/vibration and
+     * update scheduling, while Mi Clock's own callers invoke {@code notifyToFinishAlertUI(Context)}
+     * separately to dismiss the full-screen lock UI.
+     */
+    private void finishAlertUi(Context app) {
+        if (app == null) return;
+        Method notifyFinish = symbols.notifyToFinishAlertUI();
+        if (notifyFinish != null) {
+            try {
+                notifyFinish.invoke(null, app);
+                return;
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+                // Fall through to the direct package-scoped broadcast used by AlarmAlertFullScreenActivity.
+            }
+        }
+        try {
+            Intent dismissUi = new Intent(ACTION_ALERT_UI_DISMISS).setPackage(app.getPackageName());
+            app.sendBroadcast(dismissUi);
+        } catch (RuntimeException ignored) {
+            // Best-effort UI cleanup; the alarm transition itself already succeeded.
         }
     }
 

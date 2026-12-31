@@ -17,7 +17,7 @@
 | applicationId | `io.github.maimaiguanfan.watchlink` → **`io.github.wenhelinlu.hyperwatchlink`** |
 | Java 包名 namespace | `io.github.watchlink`（**未改**，只改 applicationId） |
 | 应用显示名 | HyperWatchLink |
-| 当前版本 | `0.82.5` / versionCode `180` |
+| 当前版本 | `0.82.6` / versionCode `181` |
 | 签名 | `release.jks`（别名 `nerdcontrol`），SHA-256 `dfb9422f...39333b47` |
 | 密钥位置 | `D:\Work\AndroidStudioProjects\NerdControl-release\`（**仓库外，需备份**） |
 
@@ -735,6 +735,17 @@ HFP 回传到 `Connection` 的 `onAnswer()` / `onReject()` / `onDisconnect()`，
     `onWechatEnded`（含 `current == null`）、`onAbort`、`onCreateIncomingConnectionFailed` 上统一
     执行单次 `STATE_ENDED` 兜底清理（真机实测拒接/挂断后无重复 `ENDED`）。
   - 刻意跳过无回执的 `STATE_RINGING` 广播盲目重试，避免向手表重复下发 `msgType=1` 触发二次震动。
+
+### 3.25 小米时钟表端停止/延后同步关闭全屏闹钟界面
+
+- **根因（反编译 `xiaomi-clock-18.28.0.apk` 确认）**：`AlarmHelper.dismissAlarm` / `snoozeAlarm`
+  只负责停止铃声/震动、清理通知与更新调度，**不会关闭 `AlarmAlertFullScreenActivity`**；
+  小米时钟自身调用方（如 `AlarmService$KlaxonReceiver`、`snoozeOrDismissAlarmByKey`）会另外调用
+  `AlarmHelper.notifyToFinishAlertUI(Context)` 发送包内广播 `com.android.deskclock.ALERT_UI_DISMISS`。
+- **修复**：`HyperOsClockSymbols` 解析可选方法 `AlarmHelper#notifyToFinishAlertUI(Context)`
+  （fail-open）；`HyperOsClockBridge.watchAction` 在 `DISMISS` 与 `SNOOZE` 成功后调用
+  `finishAlertUi(app)`（失败时兜底发送同包 `com.android.deskclock.ALERT_UI_DISMISS` 广播）。
+- **真机验证（Redmi K90 Pro Max，2026-12-31）**：手表端停止与延后均能同步关闭手机锁屏全屏闹钟界面。
 
 ---
 

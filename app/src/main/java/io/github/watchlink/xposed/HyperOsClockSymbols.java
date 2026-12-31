@@ -49,6 +49,8 @@ final class HyperOsClockSymbols {
     private final Method setNextAlert;
     /** AlarmHelper#getAlarmTimeForSnooze(Context, Alarm) — the re-armed trigger time. */
     private final Method alarmTimeForSnooze;
+    /** Optional AlarmHelper#notifyToFinishAlertUI(Context) — dismisses AlarmAlertFullScreenActivity. */
+    private final Method notifyToFinishAlertUI;
     /** Public fields on the Alarm model. Verified present on 18.28.0. */
     private final Field alarmId, alarmTime, alarmLabel, alarmEnabled, alarmSkipTime;
 
@@ -56,6 +58,7 @@ final class HyperOsClockSymbols {
                                 Method snoozeAlarm,
                                 Method enableAlarm, Method setNextAlert,
                                 Method alarmTimeForSnooze,
+                                Method notifyToFinishAlertUI,
                                 Field alarmId, Field alarmTime, Field alarmLabel, Field alarmEnabled,
                                 Field alarmSkipTime) {
         this.ringEntry = ringEntry;
@@ -65,6 +68,7 @@ final class HyperOsClockSymbols {
         this.enableAlarm = enableAlarm;
         this.setNextAlert = setNextAlert;
         this.alarmTimeForSnooze = alarmTimeForSnooze;
+        this.notifyToFinishAlertUI = notifyToFinishAlertUI;
         this.alarmId = alarmId;
         this.alarmTime = alarmTime;
         this.alarmLabel = alarmLabel;
@@ -79,6 +83,7 @@ final class HyperOsClockSymbols {
     Method enableAlarm() { return enableAlarm; }
     Method setNextAlert() { return setNextAlert; }
     Method alarmTimeForSnooze() { return alarmTimeForSnooze; }
+    Method notifyToFinishAlertUI() { return notifyToFinishAlertUI; }
     Field alarmId() { return alarmId; }
     Field alarmTime() { return alarmTime; }
     Field alarmLabel() { return alarmLabel; }
@@ -133,6 +138,8 @@ final class HyperOsClockSymbols {
             Method nextAlert = staticMethod(helper, "setNextAlert", void.class, android.content.Context.class);
             Method snoozeTime = staticMethod(helper, "getAlarmTimeForSnooze", long.class,
                     android.content.Context.class, alarm);
+            Method finishAlertUi = staticMethod(helper, "notifyToFinishAlertUI", void.class,
+                    android.content.Context.class);
 
             Field id = publicField(alarm, "id", int.class);
             Field time = publicField(alarm, "time", long.class);
@@ -142,7 +149,7 @@ final class HyperOsClockSymbols {
             if (id == null || time == null) return null;
 
             return new HyperOsClockSymbols(rings, current, dismiss, snooze, enable, nextAlert,
-                    snoozeTime, id, time, label, enabled, skipTime);
+                    snoozeTime, finishAlertUi, id, time, label, enabled, skipTime);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             ProbeLog.failure("HYPEROS_CLOCK_SYMBOLS_UNAVAILABLE", unavailable);
             return null;
