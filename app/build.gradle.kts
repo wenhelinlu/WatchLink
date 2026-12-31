@@ -22,8 +22,8 @@ android {
         applicationId = "io.github.wenhelinlu.hyperwatchlink"
         minSdk = 26
         targetSdk = 37
-    versionCode = 180
-    versionName = "0.82.5"
+    versionCode = 181
+    versionName = "0.82.6"
         buildConfigField("int", "XPOSED_MIN_API", xposedMetadata.getProperty("minApiVersion"))
         buildConfigField("int", "XPOSED_TARGET_API", xposedMetadata.getProperty("targetApiVersion"))
     }
