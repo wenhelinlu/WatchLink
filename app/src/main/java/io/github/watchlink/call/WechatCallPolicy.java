@@ -8,6 +8,11 @@ public final class WechatCallPolicy {
     private static final String VOIP_ACTIVITY_PREFIX = "com.tencent.mm.plugin.voip.ui.";
     // Notification.FLAG_ONGOING_EVENT (android.app.Notification).
     private static final int FLAG_ONGOING_EVENT = 0x00000002;
+    // Mirror Android AudioAttributes / MediaRecorder.AudioSource constants for pure-JVM testing.
+    static final int USAGE_VOICE_COMMUNICATION = 2;
+    static final int CONTENT_TYPE_UNKNOWN = 0;
+    static final int CONTENT_TYPE_SPEECH = 1;
+    static final int AUDIO_SOURCE_VOICE_COMMUNICATION = 7;
     private static final int MAX_CALLER_CHARS = 64;
 
     private WechatCallPolicy() {}
@@ -108,5 +113,23 @@ public final class WechatCallPolicy {
                                                   boolean keyguardLocked, boolean interactive) {
         return isWithinSuppressWindow(nowElapsed, untilElapsed)
                 && shouldSuppressOnWatchAccept(keyguardLocked, interactive);
+    }
+
+    /** Matches active voice-call playback (excludes ringtones, media, and hangup sonification). */
+    public static boolean isActiveVoiceCallPlayback(int usage, int contentType) {
+        return usage == USAGE_VOICE_COMMUNICATION
+                && (contentType == CONTENT_TYPE_SPEECH || contentType == CONTENT_TYPE_UNKNOWN);
+    }
+
+    /** Matches active voice-call microphone recording. */
+    public static boolean isActiveVoiceCallRecording(int audioSource) {
+        return audioSource == AUDIO_SOURCE_VOICE_COMMUNICATION;
+    }
+
+    /** Only tear down a mirrored watch call on phone audio when it is still ringing locally. */
+    public static boolean shouldTearDownRingingOnPhoneAudio(boolean hasConnection,
+                                                            boolean locallyEnding,
+                                                            boolean ringing) {
+        return hasConnection && !locallyEnding && ringing;
     }
 }

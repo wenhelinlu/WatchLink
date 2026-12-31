@@ -46,7 +46,7 @@ public final class WatchLinkCallService extends ConnectionService {
         connection.setInitializing();
         connection.setInitialized();
         connection.setRinging();
-        WatchLinkCallHub.setCurrent(connection);
+        WatchLinkCallHub.attachIncomingConnection(this, connection);
         return connection;
     }
 
@@ -79,8 +79,8 @@ public final class WatchLinkCallService extends ConnectionService {
 
         @Override public void onAnswer() {
             Log.i(TAG, "CONN onAnswer (from watch/HFP/system)");
-            WatchLinkCallHub.onConnectionAnswered(appContext, this);
             setActive();
+            WatchLinkCallHub.onConnectionAnswered(appContext, this);
         }
 
         @Override public void onReject() {

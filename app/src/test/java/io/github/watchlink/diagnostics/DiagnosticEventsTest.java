@@ -53,6 +53,10 @@ public final class DiagnosticEventsTest {
                 DiagnosticEvents.event("WECHAT_CALL_DETECTED state=RINGING source=DAEMON caller=true callerName=private"));
         assertEquals("WECHAT_CALL_TELECOM cmd=INCOMING result=SUBMITTED",
                 DiagnosticEvents.event("WECHAT_CALL_TELECOM cmd=INCOMING result=SUBMITTED number=private"));
+        assertEquals("WECHAT_CALL_TELECOM cmd=ENDED result=PHONE_ANSWERED",
+                DiagnosticEvents.event("WECHAT_CALL_TELECOM cmd=ENDED result=PHONE_ANSWERED source=recording"));
+        assertEquals("WECHAT_CALL_TELECOM cmd=INCOMING result=PHONE_ANSWERED",
+                DiagnosticEvents.event("WECHAT_CALL_TELECOM cmd=INCOMING result=PHONE_ANSWERED caller=private"));
         assertEquals("WECHAT_CALL_APP_REJECTED reason=PERMISSION_DENIED",
                 DiagnosticEvents.event("WECHAT_CALL_APP_REJECTED reason=PERMISSION_DENIED uid=private"));
         for (String event : new String[]{

@@ -80,4 +80,30 @@ public final class WechatCallPolicyTest {
         assertFalse(WechatCallPolicy.isLockSuppressionActive(201L, 200L, true, false));
         assertFalse(WechatCallPolicy.isLockSuppressionActive(100L, 0L, true, false));
     }
+
+    @Test public void phoneAnswerAudioDetectionMatchesOnlyActiveVoiceCommunication() {
+        assertTrue(WechatCallPolicy.isActiveVoiceCallPlayback(
+                WechatCallPolicy.USAGE_VOICE_COMMUNICATION, WechatCallPolicy.CONTENT_TYPE_SPEECH));
+        assertTrue(WechatCallPolicy.isActiveVoiceCallPlayback(
+                WechatCallPolicy.USAGE_VOICE_COMMUNICATION, WechatCallPolicy.CONTENT_TYPE_UNKNOWN));
+        // Ringtone (usage=6), media (usage=1), and hangup sonification (contentType=4) must not trigger.
+        assertFalse(WechatCallPolicy.isActiveVoiceCallPlayback(6, 4));
+        assertFalse(WechatCallPolicy.isActiveVoiceCallPlayback(1, 2));
+        assertFalse(WechatCallPolicy.isActiveVoiceCallPlayback(
+                WechatCallPolicy.USAGE_VOICE_COMMUNICATION, 4));
+
+        assertTrue(WechatCallPolicy.isActiveVoiceCallRecording(
+                WechatCallPolicy.AUDIO_SOURCE_VOICE_COMMUNICATION));
+        assertFalse(WechatCallPolicy.isActiveVoiceCallRecording(1)); // MIC
+        assertFalse(WechatCallPolicy.isActiveVoiceCallRecording(6)); // VOICE_RECOGNITION
+        assertFalse(WechatCallPolicy.isActiveVoiceCallRecording(8)); // REMOTE_SUBMIX
+        assertFalse(WechatCallPolicy.isActiveVoiceCallRecording(-1));
+    }
+
+    @Test public void phoneAudioTearDownAppliesOnlyToLiveRingingConnection() {
+        assertTrue(WechatCallPolicy.shouldTearDownRingingOnPhoneAudio(true, false, true));
+        assertFalse(WechatCallPolicy.shouldTearDownRingingOnPhoneAudio(false, false, true));
+        assertFalse(WechatCallPolicy.shouldTearDownRingingOnPhoneAudio(true, true, true));
+        assertFalse(WechatCallPolicy.shouldTearDownRingingOnPhoneAudio(true, false, false));
+    }
 }

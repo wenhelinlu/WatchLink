@@ -10,6 +10,7 @@ import android.telecom.DisconnectCause;
 import android.telecom.PhoneAccount;
 import android.telecom.PhoneAccountHandle;
 import android.telecom.TelecomManager;
+import android.util.Log;
 import androidx.annotation.RequiresApi;
 import io.github.watchlink.alarm.probe.ProbeLog;
 
@@ -32,6 +33,9 @@ public final class WatchLinkCallHub {
     private static final HealthCallMetaTracker healthMeta = new HealthCallMetaTracker();
     private static volatile WatchLinkCallService.PendingConnection current;
     private static volatile String pendingCaller;
+    private static boolean incomingPending;
+    private static boolean canceledBeforeBind;
+    private static WechatCallAudioMonitor audioMonitor;
 
     private WatchLinkCallHub() {}
 
@@ -43,7 +47,27 @@ public final class WatchLinkCallHub {
         return new PhoneAccountHandle(new ComponentName(context, WatchLinkCallService.class), id);
     }
 
-    static void setCurrent(WatchLinkCallService.PendingConnection connection) {
+    private static void stopAudioMonitorLocked() {
+        if (audioMonitor != null) {
+            audioMonitor.stop();
+            audioMonitor = null;
+        }
+    }
+
+    static synchronized void attachIncomingConnection(Context context,
+                                                      WatchLinkCallService.PendingConnection connection) {
+        incomingPending = false;
+        if (canceledBeforeBind || WechatCallAudioMonitor.isVoiceCallAudioActive(context)) {
+            boolean wasCanceled = canceledBeforeBind;
+            canceledBeforeBind = false;
+            stopAudioMonitorLocked();
+            connection.endLocally(DisconnectCause.ANSWERED_ELSEWHERE);
+            sendHealthEndedIfActive(context);
+            if (!wasCanceled) {
+                ProbeLog.info("WECHAT_CALL_TELECOM cmd=ENDED result=PHONE_ANSWERED");
+            }
+            return;
+        }
         current = connection;
     }
 
@@ -58,7 +82,10 @@ public final class WatchLinkCallHub {
     }
 
     static synchronized void clear(WatchLinkCallService.PendingConnection connection) {
-        if (current == connection) current = null;
+        if (current == connection) {
+            current = null;
+            stopAudioMonitorLocked();
+        }
     }
 
     private static boolean registerLocked(Context context) {
@@ -99,6 +126,12 @@ public final class WatchLinkCallHub {
             ProbeLog.info("WECHAT_CALL_TELECOM cmd=INCOMING result=ALREADY_ACTIVE");
             return "already active";
         }
+        Context appContext = context.getApplicationContext();
+        if (WechatCallAudioMonitor.isVoiceCallAudioActive(appContext)) {
+            Log.i(TAG, "skip incoming: voice call audio already active");
+            ProbeLog.info("WECHAT_CALL_TELECOM cmd=INCOMING result=PHONE_ANSWERED");
+            return "phone answered";
+        }
         if (!registerLocked(context)) return "register failed";
         try {
             TelecomManager tm = (TelecomManager) context.getSystemService(Context.TELECOM_SERVICE);
@@ -115,18 +148,56 @@ public final class WatchLinkCallHub {
             if (WechatCallWire.sendHealthCallMeta(context, WechatCallWire.STATE_RINGING, caller, CALL_ADDRESS)) {
                 healthMeta.markRingingSent();
             }
+            incomingPending = true;
+            canceledBeforeBind = false;
+            stopAudioMonitorLocked();
+            WechatCallAudioMonitor monitor = new WechatCallAudioMonitor(appContext);
+            audioMonitor = monitor;
+            monitor.start(source -> onPhoneCallAudioActive(appContext, source));
             ProbeLog.info("WECHAT_CALL_TELECOM cmd=INCOMING result=SUBMITTED");
             return "incoming submitted";
         } catch (RuntimeException | LinkageError error) {
+            incomingPending = false;
+            canceledBeforeBind = false;
+            stopAudioMonitorLocked();
             ProbeLog.failure("WECHAT_CALL_TELECOM_FAILED", error);
             return "incoming failed";
         }
+    }
+
+    /** Called when active voice-call audio appears while the watch call is still ringing. */
+    static synchronized void onPhoneCallAudioActive(Context context, String source) {
+        WatchLinkCallService.PendingConnection connection = current;
+        if (connection == null) {
+            if (incomingPending) {
+                canceledBeforeBind = true;
+                stopAudioMonitorLocked();
+                sendHealthEndedIfActive(context);
+                ProbeLog.info("WECHAT_CALL_TELECOM cmd=ENDED result=PHONE_ANSWERED");
+            } else {
+                stopAudioMonitorLocked();
+            }
+            return;
+        }
+        if (!WechatCallPolicy.shouldTearDownRingingOnPhoneAudio(
+                true, connection.isLocallyEnding(), connection.getState() == Connection.STATE_RINGING)) {
+            stopAudioMonitorLocked();
+            return;
+        }
+        Log.i(TAG, "phone answered detected via " + source + "; tearing down ringing watch call");
+        stopAudioMonitorLocked();
+        connection.endLocally(DisconnectCause.ANSWERED_ELSEWHERE);
+        sendHealthEndedIfActive(context);
+        ProbeLog.info("WECHAT_CALL_TELECOM cmd=ENDED result=PHONE_ANSWERED");
     }
 
     /** Called when the watch/HFP/system accepts the self-managed call. */
     static synchronized void onConnectionAnswered(Context context,
                                                   WatchLinkCallService.PendingConnection connection) {
         if (current != connection || connection.isLocallyEnding()) return;
+        stopAudioMonitorLocked();
+        incomingPending = false;
+        canceledBeforeBind = false;
         boolean sent = WechatCallWire.sendCommand(context, WechatCallWire.CMD_ACCEPT);
         if (WechatCallWire.sendHealthCallMeta(context, WechatCallWire.STATE_ANSWERED, null, CALL_ADDRESS)) {
             healthMeta.markAnsweredSent();
@@ -138,6 +209,9 @@ public final class WatchLinkCallHub {
     static synchronized void onConnectionRejected(Context context,
                                                   WatchLinkCallService.PendingConnection connection) {
         if (current != connection || connection.isLocallyEnding()) return;
+        stopAudioMonitorLocked();
+        incomingPending = false;
+        canceledBeforeBind = false;
         boolean sent = WechatCallWire.sendCommand(context, WechatCallWire.CMD_REJECT);
         sendHealthEndedIfActive(context);
         ProbeLog.info("WECHAT_CALL_TELECOM cmd=REJECT result=" + (sent ? "SENT" : "FAILED"));
@@ -147,6 +221,9 @@ public final class WatchLinkCallHub {
     static synchronized void onConnectionDisconnected(Context context,
                                                       WatchLinkCallService.PendingConnection connection) {
         if (current != connection || connection.isLocallyEnding()) return;
+        stopAudioMonitorLocked();
+        incomingPending = false;
+        canceledBeforeBind = false;
         boolean sent = WechatCallWire.sendCommand(context, WechatCallWire.CMD_HANGUP);
         sendHealthEndedIfActive(context);
         ProbeLog.info("WECHAT_CALL_TELECOM cmd=HANGUP result=" + (sent ? "SENT" : "FAILED"));
@@ -156,22 +233,35 @@ public final class WatchLinkCallHub {
     static synchronized void onConnectionAborted(Context context,
                                                  WatchLinkCallService.PendingConnection connection) {
         if (current == connection) current = null;
+        stopAudioMonitorLocked();
+        incomingPending = false;
+        canceledBeforeBind = false;
         sendHealthEndedIfActive(context);
     }
 
     /** Called when Telecom fails to create the incoming self-managed connection. */
     static synchronized void onIncomingConnectionFailed(Context context) {
+        stopAudioMonitorLocked();
+        incomingPending = false;
+        canceledBeforeBind = false;
         sendHealthEndedIfActive(context);
     }
 
     /** WeChat's call notification disappeared; tear down the mirror call locally, no echo back. */
     public static synchronized void onWechatEnded(Context context) {
+        stopAudioMonitorLocked();
         WatchLinkCallService.PendingConnection connection = current;
         if (connection == null || connection.isLocallyEnding()) {
+            if (connection == null && incomingPending) {
+                canceledBeforeBind = true;
+            }
+            incomingPending = false;
             sendHealthEndedIfActive(context);
             ProbeLog.info("WECHAT_CALL_TELECOM cmd=ENDED result=NO_ACTIVE_CALL");
             return;
         }
+        incomingPending = false;
+        canceledBeforeBind = false;
         int cause = connection.getState() == Connection.STATE_RINGING
                 ? DisconnectCause.CANCELED : DisconnectCause.LOCAL;
         connection.endLocally(cause);

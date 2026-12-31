@@ -747,6 +747,12 @@ HFP 回传到 `Connection` 的 `onAnswer()` / `onReject()` / `onDisconnect()`，
   `finishAlertUi(app)`（失败时兜底发送同包 `com.android.deskclock.ALERT_UI_DISMISS` 广播）。
 - **真机验证（Redmi K90 Pro Max，2026-12-31）**：手表端停止与延后均能同步关闭手机锁屏全屏闹钟界面。
 
+### 3.26 手机接听微信通话时自动退出手表来电并保留手机音频
+
+- **根因**：微信语音/视频来电在手机接听后，常驻通知（id `40`，`reminder_channel_id`）不会刷新或移除，`WatchLinkCallService` 的自管理 Telecom 通话停留在 `STATE_RINGING`，持续占用音频路由并可能被 HFP 切到 `STATE_ACTIVE`（SCO），导致手表呈接通态且语音走手表。
+- **修复**：在主应用侧新增 `WechatCallAudioMonitor`（公开 `AudioManager` 播放/录音回调与快照，fail-open，非响铃自动注销），结合 `WechatCallPolicy` 识别活跃语音通话流（`USAGE_VOICE_COMMUNICATION` + `CONTENT_TYPE_SPEECH`/`UNKNOWN` 或 `AudioSource.VOICE_COMMUNICATION`，排除铃声与挂断提示音 `CONTENT_TYPE_SONIFICATION`）。`WatchLinkCallHub` 在 `startIncoming` 前预检并在 `STATE_RINGING` 期间监听，检测到手机已接听即以 `DisconnectCause.ANSWERED_ELSEWHERE` 拆除镜像通话并发送单次 Health `STATE_ENDED`；`WatchLinkCallService.PendingConnection.onAnswer()` 先 `setActive()` 再触发 `onConnectionAnswered` 停掉监听，避免误拆手表接听。`DiagnosticEvents` 补充 `result=PHONE_ANSWERED`。
+- **单测与真机验证**：单测基线提升至 **660 tests / 0 failures**；Redmi K90 Pro Max 真机实测（2026-12-31）：手机端接听微信语音/视频时手表立即退出且声音留在手机，手表端接听/音频/锁屏防误触/挂断均正常（无需重启微信）。
+
 ---
 
 ## 4. 关键设计决策
