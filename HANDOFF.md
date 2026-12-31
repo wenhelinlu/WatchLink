@@ -17,7 +17,7 @@
 | applicationId | `io.github.maimaiguanfan.watchlink` → **`io.github.wenhelinlu.hyperwatchlink`** |
 | Java 包名 namespace | `io.github.watchlink`（**未改**，只改 applicationId） |
 | 应用显示名 | HyperWatchLink |
-| 当前版本 | `0.82.6` / versionCode `181` |
+| 当前版本 | `0.82.7` / versionCode `182` |
 | 签名 | `release.jks`（别名 `nerdcontrol`），SHA-256 `dfb9422f...39333b47` |
 | 密钥位置 | `D:\Work\AndroidStudioProjects\NerdControl-release\`（**仓库外，需备份**） |
 
